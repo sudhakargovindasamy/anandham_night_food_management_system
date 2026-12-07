@@ -31,7 +31,10 @@ Anandham-Night-Food-Monitor/
 
 ### 1. Backend (`backend/`)
 1. Copy `backend/.env.example` to `backend/.env` and configure:
-   - `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (PostgreSQL database)
+   - `DB_URL`, `DB_USERNAME`, `DB_PASSWORD` (Local PostgreSQL or Supabase PostgreSQL)
+   - For **Supabase PostgreSQL**, copy the **Session pooler** URI (port `5432`, IPv4-compatible) from *Connect -> Session pooler* in Supabase and format as:
+     `jdbc:postgresql://aws-0-<region>.pooler.supabase.com:5432/postgres?sslmode=require`
+     with `DB_USERNAME=postgres.<project-ref>` (avoid Transaction pooler `:6543` because Flyway uses advisory locks). Flyway will automatically create all tables (`V1`–`V6`) on startup.
    - `JWT_SECRET` (at least 32 characters)
    - `APP_ADMIN_USERNAME` and `APP_ADMIN_PASSWORD` (used to bootstrap the initial `ADMIN` account if none exists)
    - `CORS_ALLOWED_ORIGINS` (default `http://localhost:5173`)
