@@ -239,7 +239,8 @@ export function ManualCookingModal({
   onSaveSingle,
   onSaveBulk,
 }) {
-  const autoDays = Math.floor(activeMembers.length / 2)
+  const hasOddRemainder = activeMembers.length >= 2 && activeMembers.length % 2 !== 0
+  const autoDays = activeMembers.length >= 2 ? Math.ceil(activeMembers.length / 2) : 0
   const [mode, setMode] = useState('single')
   const [singleDate, setSingleDate] = useState(todayIsoDate())
   const [singleCooks, setSingleCooks] = useState(['', '', ''])
@@ -436,7 +437,7 @@ export function ManualCookingModal({
           >
             <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>Multi-Day Schedule</span>
             <span className="mobile-feed-meta">
-              Auto {autoDays} day{autoDays === 1 ? '' : 's'} ({activeMembers.length} members ÷ 2 cooks/day)
+              Auto {autoDays} day{autoDays === 1 ? '' : 's'} ({activeMembers.length} ÷ 2{hasOddRemainder ? ' + 1 optional' : ''})
             </span>
           </button>
         </div>
@@ -522,12 +523,15 @@ export function ManualCookingModal({
             </div>
 
             <p className="field-hint">
-              Auto days = {activeMembers.length} active members ÷ 2 (2 mandatory cooks per day, optional 3rd cook). Dates left blank are skipped.
+              {hasOddRemainder
+                ? `${activeMembers.length} active members ÷ 2 leaves 1 odd member, so 1 extra optional day is included (2 mandatory cooks per day if filled; leave blank to skip).`
+                : `Auto days = ${activeMembers.length} active members ÷ 2 (2 mandatory cooks per day, optional 3rd cook). Dates left blank are skipped.`}
             </p>
 
             <div className="stack-sm">
               {bulkRows.map((row, rowIdx) => {
                 const isCompleted = row.existingStatus === 'COMPLETED'
+                const isOptionalOddDay = hasOddRemainder && rowIdx === bulkRows.length - 1
                 return (
                   <div key={row.assignmentDate} className="manual-day-card">
                     <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
@@ -539,13 +543,18 @@ export function ManualCookingModal({
                           ({row.assignmentDate})
                         </span>
                       </div>
-                      {row.existingStatus === 'COMPLETED' ? (
-                        <Badge tone="success">Completed (Locked)</Badge>
-                      ) : row.existingStatus === 'PENDING' ? (
-                        <Badge tone="warning">Pending (Will Update)</Badge>
-                      ) : (
-                        <Badge tone="neutral">New</Badge>
-                      )}
+                      <div className="row-wrap" style={{ gap: '0.35rem' }}>
+                        {isOptionalOddDay && !isCompleted && (
+                          <Badge tone="info">Extra Day (Optional)</Badge>
+                        )}
+                        {row.existingStatus === 'COMPLETED' ? (
+                          <Badge tone="success">Completed (Locked)</Badge>
+                        ) : row.existingStatus === 'PENDING' ? (
+                          <Badge tone="warning">Pending (Will Update)</Badge>
+                        ) : (
+                          <Badge tone="neutral">New</Badge>
+                        )}
+                      </div>
                     </div>
                     <div className="manual-cooks-grid">
                       {[0, 1, 2].map((slotIdx) => (
