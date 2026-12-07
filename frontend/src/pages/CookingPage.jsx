@@ -21,8 +21,6 @@ import { addDaysIso, formatDisplayDate, formatTimestamp, todayIsoDate } from '..
 
 export function CookingPage() {
   const { user, isAdmin, isMember } = useAuth()
-  const [fromDate, setFromDate] = useState(addDaysIso(todayIsoDate(), -7))
-  const [toDate, setToDate] = useState(addDaysIso(todayIsoDate(), 14))
   const [myOnly, setMyOnly] = useState(false)
   const [assignments, setAssignments] = useState([])
   const [activeMembers, setActiveMembers] = useState([])
@@ -44,16 +42,20 @@ export function CookingPage() {
     setError('')
     setLoading(true)
     try {
+      const spanDays = Math.max(45, activeMembers.length + 14)
       const data = myOnly && isMember
         ? await cookingApi.my()
-        : await cookingApi.list({ from: fromDate, to: toDate })
+        : await cookingApi.list({
+            from: addDaysIso(todayIsoDate(), -7),
+            to: addDaysIso(todayIsoDate(), spanDays),
+          })
       setAssignments(data || [])
     } catch (err) {
       setError(formatApiError(err, 'Failed to load cooking assignments'))
     } finally {
       setLoading(false)
     }
-  }, [fromDate, toDate, myOnly, isMember])
+  }, [myOnly, isMember, activeMembers.length])
 
   useEffect(() => {
     loadData()
@@ -89,30 +91,16 @@ export function CookingPage() {
     setReassignError('')
   }
 
-  const syncRangeAndReload = async (startDate, endDate, message) => {
-    setFeedback(message)
-    if (startDate && startDate < fromDate) setFromDate(startDate)
-    if (endDate && endDate > toDate) setToDate(endDate)
-    await loadData()
-  }
-
   const handleSaveManualSingle = async (payload) => {
     await cookingApi.manual(payload)
-    await syncRangeAndReload(
-      payload.assignmentDate,
-      payload.assignmentDate,
-      `Saved manual cooking assignment for ${payload.assignmentDate}.`
-    )
+    setFeedback(`Saved manual cooking assignment for ${payload.assignmentDate}.`)
+    await loadData()
   }
 
   const handleSaveManualBulk = async (payload) => {
     const saved = await cookingApi.manualBulk(payload)
-    const dates = payload.entries.map((e) => e.assignmentDate).sort()
-    await syncRangeAndReload(
-      dates[0],
-      dates[dates.length - 1],
-      `Saved ${saved?.length ?? payload.entries.length} cooking assignment(s).`
-    )
+    setFeedback(`Saved ${saved?.length ?? payload.entries.length} cooking assignment(s).`)
+    await loadData()
   }
 
   const handleStatusUpdate = async (id, payload) => {
@@ -175,29 +163,9 @@ export function CookingPage() {
         {feedback}
       </Alert>
 
-      <Card>
-        <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-          <div className="row-wrap">
-            {!myOnly && (
-              <>
-                <InputField
-                  label="From"
-                  name="from"
-                  type="date"
-                  value={fromDate}
-                  onChange={(e) => setFromDate(e.target.value)}
-                />
-                <InputField
-                  label="To"
-                  name="to"
-                  type="date"
-                  value={toDate}
-                  onChange={(e) => setToDate(e.target.value)}
-                />
-              </>
-            )}
-          </div>
-          {isMember && (
+      {isMember && (
+        <div className="mobile-only">
+          <Card>
             <label className="row-wrap" style={{ fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
               <input
                 type="checkbox"
@@ -206,9 +174,9 @@ export function CookingPage() {
               />
               <span>Show only my cooking duties</span>
             </label>
-          )}
+          </Card>
         </div>
-      </Card>
+      )}
 
       <div className="mobile-only">
         {loading ? (
@@ -306,7 +274,23 @@ export function CookingPage() {
       </div>
 
       <div className="desktop-only">
-      <Card title="Scheduled Nights" icon="cooking" noPadding>
+      <Card
+        title="Scheduled Nights"
+        icon="cooking"
+        actions={
+          isMember ? (
+            <label className="row-wrap" style={{ fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+              <input
+                type="checkbox"
+                checked={myOnly}
+                onChange={(e) => setMyOnly(e.target.checked)}
+              />
+              <span>Show only my cooking duties</span>
+            </label>
+          ) : undefined
+        }
+        noPadding
+      >
         {loading ? (
           <div style={{ padding: '0 1.25rem' }}>
             <LoadingSpinner label="Loading cooking schedule..." />
