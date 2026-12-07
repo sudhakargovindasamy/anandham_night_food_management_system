@@ -204,7 +204,42 @@ class WorkflowIntegrationTest {
                         .header("Authorization", "Bearer " + nonCookToken)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(foodPayload)))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.message").value(
+                        "Only an admin or a member assigned to cook on " + today + " can manage food items for this date"));
+
+        // Member assigned to cook on tomorrow cannot edit today's food, and today's cook cannot edit tomorrow's food
+        JsonNode day2CookAssignment = cookGenJson.get("createdAssignments").get(1);
+        long day2OnlyCookId = -1;
+        for (JsonNode cook : day2CookAssignment.get("cooks")) {
+            long id = cook.get("member").get("id").asLong();
+            if (id != cook1Id && id != cook2Id) {
+                day2OnlyCookId = id;
+                break;
+            }
+        }
+        assertThat(day2OnlyCookId).isPositive();
+        String day2CookToken = loginAndExtractToken(usernameForMemberId(day2OnlyCookId), "Pass12345!");
+        LocalDate day2Date = today.plusDays(1);
+
+        mockMvc.perform(put("/api/food/{date}", today)
+                        .header("Authorization", "Bearer " + day2CookToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(foodPayload)))
                 .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/food/{date}", day2Date)
+                        .header("Authorization", "Bearer " + cook1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(foodPayload)))
+                .andExpect(status().isForbidden());
+
+        mockMvc.perform(put("/api/food/{date}", day2Date)
+                        .header("Authorization", "Bearer " + day2CookToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(foodPayload)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mealInfo").value("Chapathi and Veg Kurma"));
 
         // Assigned cook can edit today's food
         mockMvc.perform(put("/api/food/{date}", today)

@@ -69,6 +69,12 @@ export function FoodPage() {
     loadFood()
   }, [loadFood])
 
+  useEffect(() => {
+    if (!feedback) return
+    const timer = setTimeout(() => setFeedback(''), 3000)
+    return () => clearTimeout(timer)
+  }, [feedback])
+
   const canEditSelectedDate =
     isAdmin ||
     Boolean(user?.memberId && record?.assignedCooks?.some((cook) => cook.id === user.memberId))
@@ -271,45 +277,58 @@ export function FoodPage() {
                   </Button>
                 </div>
               </form>
-            ) : record?.items?.length > 0 ? (
-              <div className="stack-md">
-                {record.mealInfo && (
-                  <p style={{ fontWeight: 600 }}>{record.mealInfo}</p>
-                )}
-                {record.notes && (
-                  <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
-                    {record.notes}
-                  </p>
-                )}
-                <div className="mobile-only stack-sm">
-                  {record.items.map((item) => (
-                    <div key={item.id || item.itemName} className="duty-person-row">
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{item.itemName}</div>
-                        {item.notes && <div className="mobile-feed-meta">{item.notes}</div>}
-                      </div>
-                      <span className="mobile-feed-meta">{item.quantityOrPortion || '—'}</span>
-                    </div>
-                  ))}
-                </div>
-                <div className="desktop-only">
-                  <DataTable
-                    rowKey={(item) => item.id || item.itemName}
-                    rows={record.items}
-                    columns={[
-                      { key: 'itemName', header: 'Item' },
-                      { key: 'quantityOrPortion', header: 'Quantity / Portion', render: (r) => r.quantityOrPortion || '—' },
-                      { key: 'notes', header: 'Notes', render: (r) => r.notes || '—' },
-                    ]}
-                  />
-                </div>
-              </div>
             ) : (
-              <EmptyState
-                title="No meal items logged for this date"
-                description="Only the admin or cooks assigned on this date can add or edit meal records."
-                illustration="empty-plate"
-              />
+              <div className="stack-md">
+                <Alert tone="info">
+                  {record?.assignedCooks?.length > 0
+                    ? `View only: only the cooks assigned on this date (${record.assignedCooks.map((c) => c.fullName).join(', ')}) can add or edit food details.`
+                    : 'View only: no cooks are assigned for this date yet.'}
+                </Alert>
+                {record?.items?.length > 0 ? (
+                  <div className="stack-md">
+                    {record.mealInfo && (
+                      <p style={{ fontWeight: 600 }}>{record.mealInfo}</p>
+                    )}
+                    {record.notes && (
+                      <p style={{ fontSize: 'var(--text-sm)', color: 'var(--color-text-secondary)' }}>
+                        {record.notes}
+                      </p>
+                    )}
+                    <div className="mobile-only stack-sm">
+                      {record.items.map((item) => (
+                        <div key={item.id || item.itemName} className="duty-person-row">
+                          <div>
+                            <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{item.itemName}</div>
+                            {item.notes && <div className="mobile-feed-meta">{item.notes}</div>}
+                          </div>
+                          <span className="mobile-feed-meta">{item.quantityOrPortion || '—'}</span>
+                        </div>
+                      ))}
+                    </div>
+                    <div className="desktop-only">
+                      <DataTable
+                        rowKey={(item) => item.id || item.itemName}
+                        rows={record.items}
+                        columns={[
+                          { key: 'itemName', header: 'Item' },
+                          { key: 'quantityOrPortion', header: 'Quantity / Portion', render: (r) => r.quantityOrPortion || '—' },
+                          { key: 'notes', header: 'Notes', render: (r) => r.notes || '—' },
+                        ]}
+                      />
+                    </div>
+                  </div>
+                ) : (
+                  <EmptyState
+                    title="No meal items logged for this date"
+                    description={
+                      record?.assignedCooks?.length > 0
+                        ? 'Meal details will appear here once added by an assigned cook.'
+                        : 'Only the admin or cooks assigned on this date can add or edit meal records.'
+                    }
+                    illustration="empty-plate"
+                  />
+                )}
+              </div>
             )}
           </Card>
 
