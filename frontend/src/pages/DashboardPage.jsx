@@ -8,6 +8,7 @@ import { Card } from '../components/Card'
 import { EmptyState } from '../components/EmptyState'
 import { Icon } from '../components/Icons'
 import { LoadingSpinner } from '../components/LoadingSpinner'
+import { Modal } from '../components/Modal'
 import { KpiStrip } from '../components/StatCard'
 import { DataTable } from '../components/Table'
 import { assignmentStatusBadge } from '../components/ScheduleActionModals'
@@ -25,6 +26,7 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [actionBusy, setActionBusy] = useState(false)
+  const [mealModalOpen, setMealModalOpen] = useState(false)
 
   const loadDashboard = useCallback(async () => {
     setError('')
@@ -192,6 +194,13 @@ export function DashboardPage() {
 
   const unreadAlerts = recentAlerts.filter((n) => !n.read).slice(0, 2)
   const displayAlerts = unreadAlerts.length > 0 ? unreadAlerts : recentAlerts.slice(0, 2)
+  const preparingCooks =
+    activeCooking?.cooks?.length > 0
+      ? activeCooking.cooks
+      : (activeFood?.assignedCooks || []).map((member, idx) => ({
+          slotOrder: idx + 1,
+          member,
+        }))
 
   return (
     <>
@@ -221,10 +230,24 @@ export function DashboardPage() {
               </div>
             </div>
           </div>
-          <Link to="/notifications" className="btn btn-secondary btn-sm">
-            <Icon name="bell" size={14} />
-            <span>{unreadCount > 0 ? unreadCount : 'Inbox'}</span>
-          </Link>
+          <div className="row-wrap" style={{ gap: '0.4rem' }}>
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setMealModalOpen(true)}
+            >
+              <Icon name="dish" size={14} />
+              <span>View meal</span>
+            </Button>
+            <Link
+              to="/notifications"
+              className="btn btn-secondary btn-sm"
+              aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+            >
+              <Icon name="bell" size={14} />
+              <span>{unreadCount > 0 ? unreadCount : 'Inbox'}</span>
+            </Link>
+          </div>
         </div>
 
         <nav className="mobile-stories-strip" aria-label="Quick navigation shortcuts">
@@ -470,9 +493,16 @@ export function DashboardPage() {
                 </div>
               </div>
             </div>
-            <Link to={`/food?date=${activeDate || ''}`} className="btn btn-secondary btn-sm">
-              {isAdmin || isActiveCook ? 'Edit' : 'Open'}
-            </Link>
+            <div className="row-wrap" style={{ gap: '0.4rem' }}>
+              <Button variant="secondary" size="sm" onClick={() => setMealModalOpen(true)}>
+                View
+              </Button>
+              {(isAdmin || isActiveCook) && (
+                <Link to={`/food?date=${activeDate || ''}`} className="btn btn-ghost btn-sm">
+                  Edit
+                </Link>
+              )}
+            </div>
           </div>
           {activeFood?.items?.length > 0 && (
             <div className="stack-sm" style={{ marginTop: '0.65rem' }}>
@@ -574,9 +604,21 @@ export function DashboardPage() {
           </p>
         </div>
         <div className="row-wrap">
-          <Link to={`/food?date=${activeDate || ''}`} className="btn btn-secondary">
-            {showingTomorrow ? "View tomorrow's meal" : "View today's meal"}
+          <Link
+            to="/notifications"
+            className="btn btn-secondary"
+            aria-label={unreadCount > 0 ? `Notifications (${unreadCount} unread)` : 'Notifications'}
+            title="Notifications"
+          >
+            <Icon name="bell" size={17} />
+            {unreadCount > 0 && (
+              <Badge tone="warning">{unreadCount > 99 ? '99+' : unreadCount}</Badge>
+            )}
           </Link>
+          <Button variant="secondary" onClick={() => setMealModalOpen(true)}>
+            <Icon name="dish" size={16} />
+            <span>{showingTomorrow ? "View tomorrow's meal" : "View today's meal"}</span>
+          </Button>
           {isAdmin && (
             <Link to="/cooking" className="btn btn-primary">
               Manage cooking schedule
@@ -1035,6 +1077,111 @@ export function DashboardPage() {
         </Card>
       )}
       </div>
+
+      <Modal
+        open={mealModalOpen}
+        title={`${dayLabel} Night Meal · ${formatDisplayDate(activeDate)}`}
+        onClose={() => setMealModalOpen(false)}
+        footer={
+          <>
+            <Link
+              to={`/food?date=${activeDate || ''}`}
+              className="btn btn-ghost"
+              onClick={() => setMealModalOpen(false)}
+            >
+              {isAdmin || isActiveCook ? 'Update Food Log' : 'Open Daily Food'}
+            </Link>
+            <Button onClick={() => setMealModalOpen(false)}>Close</Button>
+          </>
+        }
+      >
+        <div className="stack-md">
+          <div className="stack-sm">
+            <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+              <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>
+                Registered Meal
+              </span>
+              <Badge tone="cooking">{formatDisplayDate(activeDate)}</Badge>
+            </div>
+            <div className="manual-day-card">
+              <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+                {activeFood?.mealInfo || 'No meal summary registered for this day yet'}
+              </div>
+              {activeFood?.notes && (
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)' }}>
+                  {activeFood.notes}
+                </div>
+              )}
+              {activeFood?.items?.length > 0 ? (
+                <div className="stack-sm" style={{ marginTop: '0.25rem' }}>
+                  {activeFood.items.map((item) => (
+                    <div key={item.id || item.itemName} className="duty-person-row">
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+                          {item.itemName}
+                        </div>
+                        {item.notes && (
+                          <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
+                            {item.notes}
+                          </div>
+                        )}
+                      </div>
+                      <Badge tone="neutral">{item.quantityOrPortion || 'Logged'}</Badge>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
+                  No dishes registered yet for this day.
+                </div>
+              )}
+            </div>
+          </div>
+
+          <div className="stack-sm">
+            <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+              <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>
+                Preparing Cooks
+              </span>
+              {activeCooking && assignmentStatusBadge(activeCooking.status)}
+            </div>
+            {preparingCooks.length > 0 ? (
+              <div className="stack-sm">
+                {preparingCooks.map((slot) => (
+                  <div key={slot.slotOrder} className="duty-person-row">
+                    <div className="duty-person-main">
+                      <MemberAvatar
+                        name={slot.member?.fullName}
+                        tone="cooking"
+                        size={32}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+                          {slot.member?.fullName}
+                        </div>
+                        <div
+                          className="mono"
+                          style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}
+                        >
+                          {slot.member?.memberCode}
+                          {slot.member?.phoneNumber ? ` · ${slot.member.phoneNumber}` : ''}
+                        </div>
+                      </div>
+                    </div>
+                    <Badge tone="cooking">Cook #{slot.slotOrder}</Badge>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="manual-day-card">
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
+                  No cooks assigned for this day yet.
+                </span>
+              </div>
+            )}
+          </div>
+        </div>
+      </Modal>
     </>
   )
 }
