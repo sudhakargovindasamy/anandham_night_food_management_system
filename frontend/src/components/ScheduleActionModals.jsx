@@ -216,10 +216,14 @@ function buildManualDayRows(startDate, daysCount, existingAssignments) {
 }
 
 function parseUniqueCookIds(slotValues, dateLabel) {
-  const selectedIds = slotValues.filter(Boolean).map(Number)
-  if (selectedIds.length === 0) {
-    return { error: `Select at least Cook #1 for ${dateLabel}.`, ids: [] }
+  const [cook1, cook2, cook3] = slotValues
+  if (!cook1 || !cook2) {
+    return {
+      error: `Select both Cook #1 and Cook #2 (2 cooks mandatory, 3rd cook optional) for ${dateLabel}.`,
+      ids: [],
+    }
   }
+  const selectedIds = [cook1, cook2, cook3].filter(Boolean).map(Number)
   if (new Set(selectedIds).size !== selectedIds.length) {
     return { error: `Cannot assign the same member more than once on ${dateLabel}.`, ids: [] }
   }
@@ -235,13 +239,13 @@ export function ManualCookingModal({
   onSaveSingle,
   onSaveBulk,
 }) {
+  const autoDays = activeMembers.length
   const [mode, setMode] = useState('single')
   const [singleDate, setSingleDate] = useState(todayIsoDate())
   const [singleCooks, setSingleCooks] = useState(['', '', ''])
   const [singleNotes, setSingleNotes] = useState('')
 
   const [bulkStartDate, setBulkStartDate] = useState(todayIsoDate())
-  const [bulkDays, setBulkDays] = useState(5)
   const [bulkRows, setBulkRows] = useState([])
 
   const [allowSameDayOverlap, setAllowSameDayOverlap] = useState(false)
@@ -266,12 +270,11 @@ export function ManualCookingModal({
     setSingleDate(targetDate)
     applySinglePrefill(targetDate)
     setBulkStartDate(targetDate)
-    setBulkDays(5)
-    setBulkRows(buildManualDayRows(targetDate, 5, existingAssignments))
+    setBulkRows(buildManualDayRows(targetDate, autoDays, existingAssignments))
     setAllowSameDayOverlap(false)
     setError('')
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialDate])
+  }, [open, initialDate, autoDays])
 
   const existingForSingle = existingAssignments.find((a) => a.assignmentDate === singleDate)
   const singleCompleted = existingForSingle?.status === 'COMPLETED'
@@ -282,11 +285,9 @@ export function ManualCookingModal({
     setError('')
   }
 
-  const handleBulkRangeChange = (nextStart, nextDays) => {
-    const clampedDays = Math.max(1, Math.min(14, Number(nextDays) || 1))
+  const handleBulkStartChange = (nextStart) => {
     setBulkStartDate(nextStart)
-    setBulkDays(clampedDays)
-    setBulkRows(buildManualDayRows(nextStart, clampedDays, existingAssignments))
+    setBulkRows(buildManualDayRows(nextStart, autoDays, existingAssignments))
     setError('')
   }
 
@@ -419,7 +420,7 @@ export function ManualCookingModal({
             disabled={submitting}
           >
             <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>Single Date</span>
-            <span className="mobile-feed-meta">Assign or edit 1–3 cooks for one night</span>
+            <span className="mobile-feed-meta">2 cooks mandatory · 3rd cook optional</span>
           </button>
 
           <button
@@ -434,7 +435,9 @@ export function ManualCookingModal({
             disabled={submitting}
           >
             <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>Multi-Day Schedule</span>
-            <span className="mobile-feed-meta">Fill cooks across multiple upcoming nights</span>
+            <span className="mobile-feed-meta">
+              Auto {autoDays} day{autoDays === 1 ? '' : 's'} ({activeMembers.length} active member{activeMembers.length === 1 ? '' : 's'})
+            </span>
           </button>
         </div>
 
@@ -464,7 +467,7 @@ export function ManualCookingModal({
               {[0, 1, 2].map((slotIdx) => (
                 <SelectField
                   key={slotIdx}
-                  label={slotIdx === 0 ? 'Cook #1 *' : `Cook #${slotIdx + 1} (Optional)`}
+                  label={slotIdx < 2 ? `Cook #${slotIdx + 1} *` : 'Cook #3 (Optional)'}
                   name={`singleCook${slotIdx + 1}`}
                   value={singleCooks[slotIdx]}
                   disabled={singleCompleted || submitting}
@@ -474,7 +477,7 @@ export function ManualCookingModal({
                     setSingleCooks(next)
                   }}
                 >
-                  <option value="">{slotIdx === 0 ? 'Select member...' : 'None'}</option>
+                  <option value="">{slotIdx < 2 ? 'Select member...' : 'None (2 cooks)'}</option>
                   {renderCookOptions()}
                 </SelectField>
               ))}
@@ -492,32 +495,34 @@ export function ManualCookingModal({
           </>
         ) : (
           <div className="stack-md">
-            <div className="grid-two-col">
+            <div className="grid-two-col" style={{ alignItems: 'end' }}>
               <InputField
                 label="Start Date"
                 name="bulkStartDate"
                 type="date"
                 value={bulkStartDate}
-                onChange={(e) => handleBulkRangeChange(e.target.value, bulkDays)}
+                onChange={(e) => handleBulkStartChange(e.target.value)}
                 disabled={submitting}
               />
-              <SelectField
-                label="Number of Days"
-                name="bulkDays"
-                value={bulkDays}
-                onChange={(e) => handleBulkRangeChange(bulkStartDate, e.target.value)}
-                disabled={submitting}
-              >
-                {[2, 3, 5, 7, 10, 14].map((d) => (
-                  <option key={d} value={d}>
-                    {d} Days
-                  </option>
-                ))}
-              </SelectField>
+              <div className="manual-day-card" style={{ padding: '0.55rem 0.75rem' }}>
+                <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                  <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
+                    Auto Schedule Days
+                  </span>
+                  <Badge tone="cooking">
+                    {autoDays} Day{autoDays === 1 ? '' : 's'}
+                  </Badge>
+                </div>
+                <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', fontWeight: 500 }}>
+                  {autoDays > 0
+                    ? `${formatDisplayDate(bulkStartDate)} to ${formatDisplayDate(addDaysIso(bulkStartDate, autoDays - 1))}`
+                    : 'No active members available'}
+                </span>
+              </div>
             </div>
 
             <p className="field-hint">
-              Select 1 to 3 cooks on any date you want to schedule or update. Dates left blank are skipped.
+              Days automatically match {activeMembers.length} active member(s). Select Cook #1 and Cook #2 (mandatory) and optional Cook #3 on dates to save; blank rows are skipped.
             </p>
 
             <div className="stack-sm">
@@ -546,13 +551,13 @@ export function ManualCookingModal({
                       {[0, 1, 2].map((slotIdx) => (
                         <SelectField
                           key={slotIdx}
-                          label={`Cook #${slotIdx + 1}`}
+                          label={slotIdx < 2 ? `Cook #${slotIdx + 1} *` : 'Cook #3 (Opt.)'}
                           name={`bulk_${row.assignmentDate}_${slotIdx}`}
                           value={row.cooks[slotIdx]}
                           disabled={isCompleted || submitting}
                           onChange={(e) => handleBulkCookChange(rowIdx, slotIdx, e.target.value)}
                         >
-                          <option value="">{slotIdx === 0 ? 'Skip / Select...' : 'None'}</option>
+                          <option value="">{slotIdx < 2 ? 'Select cook...' : 'None (2 cooks)'}</option>
                           {renderCookOptions()}
                         </SelectField>
                       ))}

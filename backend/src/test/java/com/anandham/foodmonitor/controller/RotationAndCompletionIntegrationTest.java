@@ -511,7 +511,17 @@ class RotationAndCompletionIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cooks[2].member.id").value(cleanerTodayId));
 
-        // Bulk save across tomorrow and day+2
+        // Assigning only 1 cook -> 400 Bad Request (2 cooks mandatory, 3rd optional)
+        mockMvc.perform(post("/api/cooking-assignments/manual")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "assignmentDate", tomorrow.toString(),
+                                "memberIds", List.of(m1.getId()),
+                                "allowSameDayOverlap", true))))
+                .andExpect(status().isBadRequest());
+
+        // Bulk save across tomorrow and day+2 (2 cooks and 3 cooks)
         mockMvc.perform(post("/api/cooking-assignments/manual-bulk")
                         .header("Authorization", "Bearer " + adminToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -521,12 +531,12 @@ class RotationAndCompletionIntegrationTest {
                                                 "memberIds", List.of(m1.getId(), m2.getId()),
                                                 "allowSameDayOverlap", true),
                                         Map.of("assignmentDate", today.plusDays(2).toString(),
-                                                "memberIds", List.of(m3.getId()),
+                                                "memberIds", List.of(m1.getId(), m2.getId(), m3.getId()),
                                                 "allowSameDayOverlap", true))))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
                 .andExpect(jsonPath("$[0].cooks.length()").value(2))
-                .andExpect(jsonPath("$[1].cooks.length()").value(1));
+                .andExpect(jsonPath("$[1].cooks.length()").value(3));
 
         // Mark today COMPLETED -> further manual edits on today are rejected (409 Conflict)
         mockMvc.perform(patch("/api/cooking-assignments/{id}/status", todayCookingId)
