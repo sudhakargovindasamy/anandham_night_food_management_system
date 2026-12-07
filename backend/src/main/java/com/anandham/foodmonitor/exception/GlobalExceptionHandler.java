@@ -60,13 +60,19 @@ public class GlobalExceptionHandler {
                 ? "Account is disabled"
                 : ex instanceof BadCredentialsException
                         ? "Invalid username or password"
-                        : "Authentication failed";
+                        : ex.getMessage() != null && !ex.getMessage().isBlank()
+                                ? ex.getMessage()
+                                : "Authentication failed";
         return build(HttpStatus.UNAUTHORIZED, message, request, null);
     }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<ApiErrorResponse> handleAccessDenied(AccessDeniedException ex, HttpServletRequest request) {
-        return build(HttpStatus.FORBIDDEN, "You do not have permission to perform this action", request, null);
+        String detail = ex.getMessage();
+        String message = (detail != null && !detail.isBlank() && !"Access Denied".equalsIgnoreCase(detail))
+                ? detail
+                : "You do not have permission to perform this action";
+        return build(HttpStatus.FORBIDDEN, message, request, null);
     }
 
     @ExceptionHandler(DataIntegrityViolationException.class)
