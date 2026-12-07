@@ -870,6 +870,58 @@ class CleaningScheduleManagementIntegrationTest {
         assertThat(listed.get(3).get("member").get("id").asLong()).isEqualTo(ajay.getId());
     }
 
+    @Test
+    void shouldClearPriorReplacementSummaryAfterFreshScheduleRegeneration() throws Exception {
+        Member m1 = createMember("CLN-RG01", "Regen Cleaner 1", "9899000101", LocalDate.now().minusDays(4), MemberStatus.ACTIVE, "rg_clean_1");
+        Member m2 = createMember("CLN-RG02", "Regen Cleaner 2", "9899000102", LocalDate.now().minusDays(3), MemberStatus.ACTIVE, "rg_clean_2");
+        createMember("CLN-RG03", "Regen Cleaner 3", "9899000103", LocalDate.now().minusDays(2), MemberStatus.ACTIVE, "rg_clean_3");
+
+        MvcResult genRes = mockMvc.perform(post("/api/cleaning-assignments/auto-generate")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "startOption", "TODAY",
+                                "allowSameDayOverlap", false))))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode created = objectMapper.readTree(genRes.getResponse().getContentAsString()).get("createdAssignments");
+        long day0Id = created.get(0).get("id").asLong();
+        long originalId = created.get(0).get("member").get("id").asLong();
+        long replacementId = originalId == m1.getId() ? m2.getId() : m1.getId();
+
+        // Remove/replace Day 0 once -> replacementSummary shows Replaced ...: fever
+        mockMvc.perform(post("/api/cleaning-assignments/{id}/remove", day0Id)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "reason", "fever",
+                                "replacementMemberId", replacementId))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.replacementSummary").value(org.hamcrest.Matchers.containsString("fever")));
+
+        // Admin clicks Regenerate Schedule starting TODAY -> fresh rows must NOT inherit the old "Replaced ... fever" label
+        mockMvc.perform(post("/api/cleaning-assignments/auto-generate")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "startOption", "TODAY",
+                                "allowSameDayOverlap", false))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.createdCount").value(3));
+
+        MvcResult freshListRes = mockMvc.perform(get("/api/cleaning-assignments")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode freshRows = objectMapper.readTree(freshListRes.getResponse().getContentAsString());
+        assertThat(freshRows).hasSize(3);
+        for (JsonNode row : freshRows) {
+            assertThat(row.get("replacementSummary").isNull()).isTrue();
+            assertThat(row.get("notes").isNull()).isTrue();
+        }
+    }
+
     private Member createMember(
             String code,
             String name,

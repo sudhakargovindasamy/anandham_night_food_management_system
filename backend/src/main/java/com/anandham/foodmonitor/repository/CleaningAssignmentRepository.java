@@ -87,7 +87,7 @@ public interface CleaningAssignmentRepository extends JpaRepository<CleaningAssi
     Optional<CleaningAssignment> findFirstByAssignmentDateLessThanAndStatusOrderByAssignmentDateAsc(
             LocalDate assignmentDate, AssignmentStatus status);
 
-    List<CleaningAssignment> findByAssignmentDateInAndStatusOrderByRemovedAtDesc(
+    List<CleaningAssignment> findByAssignmentDateInAndStatusOrderByRemovedAtDescIdDesc(
             Collection<LocalDate> assignmentDates, AssignmentStatus status);
 
     Optional<CleaningAssignment> findFirstByMemberIdAndStatusAndAssignmentDateGreaterThanOrderByAssignmentDateAsc(

@@ -28,6 +28,7 @@ import java.time.LocalDate;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -479,14 +480,19 @@ public class CleaningRotationService {
                 .map(CleaningAssignment::getAssignmentDate)
                 .collect(Collectors.toSet());
         List<CleaningAssignment> removedRows = cleaningAssignmentRepository
-                .findByAssignmentDateInAndStatusOrderByRemovedAtDesc(dates, AssignmentStatus.REMOVED);
+                .findByAssignmentDateInAndStatusOrderByRemovedAtDescIdDesc(dates, AssignmentStatus.REMOVED);
         Map<LocalDate, CleaningAssignment> latestRemovalByDate = new HashMap<>();
+        Set<LocalDate> handledDates = new HashSet<>();
         for (CleaningAssignment removed : removedRows) {
+            LocalDate date = removed.getAssignmentDate();
+            if (!handledDates.add(date)) {
+                continue;
+            }
             String reason = removed.getRemovalReason();
             if (reason != null && reason.startsWith("Replaced by admin cleaning schedule regeneration")) {
                 continue;
             }
-            latestRemovalByDate.putIfAbsent(removed.getAssignmentDate(), removed);
+            latestRemovalByDate.put(date, removed);
         }
 
         List<CleaningAssignmentDto> dtos = new ArrayList<>(assignments.size());
