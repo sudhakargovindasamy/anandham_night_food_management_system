@@ -239,7 +239,7 @@ export function ManualCookingModal({
   onSaveSingle,
   onSaveBulk,
 }) {
-  const autoDays = activeMembers.length
+  const autoDays = Math.floor(activeMembers.length / 2)
   const [mode, setMode] = useState('single')
   const [singleDate, setSingleDate] = useState(todayIsoDate())
   const [singleCooks, setSingleCooks] = useState(['', '', ''])
@@ -391,7 +391,7 @@ export function ManualCookingModal({
           <Button
             type="submit"
             form="manual-cooking-form"
-            disabled={submitting || (mode === 'single' && singleCompleted)}
+            disabled={submitting || (mode === 'single' && singleCompleted) || (mode === 'bulk' && autoDays === 0)}
           >
             {submitting
               ? 'Saving...'
@@ -436,7 +436,7 @@ export function ManualCookingModal({
           >
             <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>Multi-Day Schedule</span>
             <span className="mobile-feed-meta">
-              Auto {autoDays} day{autoDays === 1 ? '' : 's'} ({activeMembers.length} active member{activeMembers.length === 1 ? '' : 's'})
+              Auto {autoDays} day{autoDays === 1 ? '' : 's'} ({activeMembers.length} members ÷ 2 cooks/day)
             </span>
           </button>
         </div>
@@ -516,13 +516,13 @@ export function ManualCookingModal({
                 <span style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-secondary)', fontWeight: 500 }}>
                   {autoDays > 0
                     ? `${formatDisplayDate(bulkStartDate)} to ${formatDisplayDate(addDaysIso(bulkStartDate, autoDays - 1))}`
-                    : 'No active members available'}
+                    : 'At least 2 active members are required'}
                 </span>
               </div>
             </div>
 
             <p className="field-hint">
-              Days automatically match {activeMembers.length} active member(s). Select Cook #1 and Cook #2 (mandatory) and optional Cook #3 on dates to save; blank rows are skipped.
+              Auto days = {activeMembers.length} active members ÷ 2 (2 mandatory cooks per day, optional 3rd cook). Dates left blank are skipped.
             </p>
 
             <div className="stack-sm">
