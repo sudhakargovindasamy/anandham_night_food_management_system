@@ -125,6 +125,22 @@ public class RotationCycleService {
         return cycle;
     }
 
+    public void recordCookingAssignments(List<Member> activeMembers, List<Member> assignedCooks) {
+        if (assignedCooks == null || assignedCooks.isEmpty()) {
+            return;
+        }
+        CycleTracker tracker = loadTracker(AssignmentType.COOKING, activeMembers);
+        for (Member cook : assignedCooks) {
+            if (cook == null) {
+                continue;
+            }
+            advanceCycleIfComplete(tracker, activeMembers);
+            long cycle = tracker.state.getCurrentCycle();
+            recordServed(AssignmentType.COOKING, cycle, cook, tracker.servedInCurrentCycle);
+            advanceCycleIfComplete(tracker, activeMembers);
+        }
+    }
+
     public long recordNewActiveMemberTurn(List<Member> activeMembers, Member newMember) {
         RotationState state = rotationStateRepository.findById(AssignmentType.CLEANING)
                 .orElseGet(() -> rotationStateRepository.save(new RotationState(AssignmentType.CLEANING, 1L)));

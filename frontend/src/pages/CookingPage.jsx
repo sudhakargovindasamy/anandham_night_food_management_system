@@ -148,7 +148,7 @@ export function CookingPage() {
         <div>
           <h1 className="page-title">Cooking Schedule</h1>
           <p className="page-subtitle">
-            Admin manually assigns 2 mandatory cooks (and an optional 3rd cook) for each night cooking duty
+            Admin manually assigns 2 mandatory cooks (optional 3rd cook); once all assigned duties complete, the next round-robin cycle auto-continues
           </p>
         </div>
         {isAdmin && (

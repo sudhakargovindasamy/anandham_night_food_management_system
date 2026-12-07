@@ -8,6 +8,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import com.anandham.foodmonitor.entity.AssignmentStatus;
 import com.anandham.foodmonitor.entity.AssignmentType;
 import com.anandham.foodmonitor.entity.Member;
 import com.anandham.foodmonitor.entity.MemberStatus;
@@ -553,6 +554,62 @@ class RotationAndCompletionIntegrationTest {
                                 "memberIds", List.of(m1.getId(), m2.getId()),
                                 "allowSameDayOverlap", true))))
                 .andExpect(status().isConflict());
+    }
+
+    @Test
+    void shouldAutomaticallyAssignNextCookingCycleOnceAllAssignedCookingDutiesComplete() throws Exception {
+        Member m1 = createMember("CK-AU01", "Auto Cook 1", "9711000101", LocalDate.now().minusDays(4), MemberStatus.ACTIVE, "ck_auto_1");
+        Member m2 = createMember("CK-AU02", "Auto Cook 2", "9711000102", LocalDate.now().minusDays(3), MemberStatus.ACTIVE, "ck_auto_2");
+        Member m3 = createMember("CK-AU03", "Auto Cook 3", "9711000103", LocalDate.now().minusDays(2), MemberStatus.ACTIVE, "ck_auto_3");
+        Member m4 = createMember("CK-AU04", "Auto Cook 4", "9711000104", LocalDate.now().minusDays(1), MemberStatus.ACTIVE, "ck_auto_4");
+
+        LocalDate today = LocalDate.now();
+        MvcResult bulkRes = mockMvc.perform(post("/api/cooking-assignments/manual-bulk")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "entries", List.of(
+                                        Map.of("assignmentDate", today.toString(),
+                                                "memberIds", List.of(m1.getId(), m2.getId()),
+                                                "allowSameDayOverlap", true),
+                                        Map.of("assignmentDate", today.plusDays(1).toString(),
+                                                "memberIds", List.of(m3.getId(), m4.getId()),
+                                                "allowSameDayOverlap", true))))))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode created = objectMapper.readTree(bulkRes.getResponse().getContentAsString());
+        long day1Id = created.get(0).get("id").asLong();
+        long day2Id = created.get(1).get("id").asLong();
+
+        // Completing Day 1 alone must NOT auto-generate Cycle 2 yet while Day 2 is still PENDING
+        String cook1Token = loginAndExtractToken("ck_auto_1", "Pass12345!");
+        mockMvc.perform(patch("/api/cooking-assignments/{id}/status", day1Id)
+                        .header("Authorization", "Bearer " + cook1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "COMPLETED"))))
+                .andExpect(status().isOk());
+        assertThat(cookingAssignmentRepository.count()).isEqualTo(2L);
+
+        // Completing Day 2 (final pending duty) automatically generates next 2-day round-robin cooking cycle
+        String cook3Token = loginAndExtractToken("ck_auto_3", "Pass12345!");
+        mockMvc.perform(patch("/api/cooking-assignments/{id}/status", day2Id)
+                        .header("Authorization", "Bearer " + cook3Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "COMPLETED"))))
+                .andExpect(status().isOk());
+
+        var allRows = cookingAssignmentRepository.findAllByOrderByAssignmentDateAsc();
+        assertThat(allRows).hasSize(4);
+        assertThat(allRows.get(2).getAssignmentDate()).isEqualTo(today.plusDays(2));
+        assertThat(allRows.get(2).getStatus()).isEqualTo(AssignmentStatus.PENDING);
+        assertThat(allRows.get(3).getAssignmentDate()).isEqualTo(today.plusDays(3));
+        assertThat(allRows.get(3).getStatus()).isEqualTo(AssignmentStatus.PENDING);
+
+        Set<Long> cycle2Members = new HashSet<>();
+        allRows.get(2).getMembers().forEach(s -> cycle2Members.add(s.getMember().getId()));
+        allRows.get(3).getMembers().forEach(s -> cycle2Members.add(s.getMember().getId()));
+        assertThat(cycle2Members).containsExactlyInAnyOrder(m1.getId(), m2.getId(), m3.getId(), m4.getId());
     }
 
     private int sendCompleteRequest(String token, long cookingId, CountDownLatch ready, CountDownLatch start)

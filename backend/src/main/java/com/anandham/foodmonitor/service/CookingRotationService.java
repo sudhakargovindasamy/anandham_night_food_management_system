@@ -111,11 +111,27 @@ public class CookingRotationService {
                     "At least 2 active members are required to generate cooking assignments");
         }
 
+        return generateForRangeInternal(
+                request.startDate(),
+                request.endDate(),
+                request.allowSameDayOverlap(),
+                currentUser,
+                activeMembers,
+                "Assigned to cooking");
+    }
+
+    private ScheduleGenerationResponse<CookingAssignmentDto> generateForRangeInternal(
+            LocalDate startDate,
+            LocalDate endDate,
+            boolean allowSameDayOverlap,
+            User currentUser,
+            List<Member> activeMembers,
+            String historyPrefix) {
         RotationCycleService.CycleTracker tracker = rotationCycleService.loadTracker(AssignmentType.COOKING, activeMembers);
         List<LocalDate> skippedDates = new ArrayList<>();
         List<CookingAssignmentDto> createdDtos = new ArrayList<>();
 
-        for (LocalDate date = request.startDate(); !date.isAfter(request.endDate()); date = date.plusDays(1)) {
+        for (LocalDate date = startDate; !date.isAfter(endDate); date = date.plusDays(1)) {
             if (cookingAssignmentRepository.findByAssignmentDate(date).isPresent()) {
                 skippedDates.add(date);
                 continue;
@@ -130,7 +146,7 @@ public class CookingRotationService {
                     .toList();
 
             if (eligible.size() < 2) {
-                if (request.allowSameDayOverlap() && activeMembers.size() >= 2) {
+                if (allowSameDayOverlap && activeMembers.size() >= 2) {
                     eligible = activeMembers;
                 } else {
                     throw new BusinessConflictException(
@@ -159,14 +175,14 @@ public class CookingRotationService {
                     cook1,
                     "ASSIGNED",
                     currentUser,
-                    "Assigned to cooking (Slot 1) with partner " + cook2.getFullName());
+                    historyPrefix + " (Slot 1) with partner " + cook2.getFullName());
             historyService.record(
                     AssignmentType.COOKING,
                     date,
                     cook2,
                     "ASSIGNED",
                     currentUser,
-                    "Assigned to cooking (Slot 2) with partner " + cook1.getFullName());
+                    historyPrefix + " (Slot 2) with partner " + cook1.getFullName());
 
             notificationService.notifyCookingAssigned(cook1, cook2, date);
             notificationService.notifyCookingAssigned(cook2, cook1, date);
@@ -298,6 +314,14 @@ public class CookingRotationService {
                 }
             }
 
+            List<Member> newlyAddedCooks = selectedMembers.stream()
+                    .filter(m -> !previousIds.contains(m.getId()))
+                    .toList();
+            if (!newlyAddedCooks.isEmpty()) {
+                List<Member> activeMembers = memberRepository.findByStatusOrderByRegistrationDateAscIdAsc(MemberStatus.ACTIVE);
+                rotationCycleService.recordCookingAssignments(activeMembers, newlyAddedCooks);
+            }
+
             return dtoMapper.toCookingDto(saved);
         }
 
@@ -326,6 +350,9 @@ public class CookingRotationService {
                             + " by admin '" + currentUser.getUsername() + "'");
             notificationService.notifyCookingAssigned(assigned, selectedMembers, date);
         }
+
+        List<Member> activeMembers = memberRepository.findByStatusOrderByRegistrationDateAscIdAsc(MemberStatus.ACTIVE);
+        rotationCycleService.recordCookingAssignments(activeMembers, selectedMembers);
 
         return dtoMapper.toCookingDto(saved);
     }
@@ -411,6 +438,9 @@ public class CookingRotationService {
 
     @Transactional
     public CookingAssignmentDto updateStatus(Long assignmentId, UpdateAssignmentStatusRequest request) {
+        if (request.status() == AssignmentStatus.COMPLETED) {
+            advisoryLockService.acquireTransactionLock(COOKING_LOCK_KEY);
+        }
         User currentUser = currentUserService.requireCurrentUser();
         CookingAssignment assignment = cookingAssignmentRepository.findByIdForUpdate(assignmentId)
                 .orElseThrow(() -> new ResourceNotFoundException("Cooking assignment not found"));
@@ -484,7 +514,40 @@ public class CookingRotationService {
                     currentUser,
                     details);
         }
+
+        if (requestedStatus == AssignmentStatus.COMPLETED && previousStatus != AssignmentStatus.COMPLETED) {
+            cookingAssignmentRepository.flush();
+            autoContinueNextCycleIfAllCompleted(saved, currentUser);
+        }
+
         return dtoMapper.toCookingDto(saved);
+    }
+
+    private void autoContinueNextCycleIfAllCompleted(CookingAssignment completedAssignment, User triggeringUser) {
+        long remainingPending = cookingAssignmentRepository.countByStatus(AssignmentStatus.PENDING);
+        if (remainingPending > 0) {
+            return;
+        }
+
+        List<Member> activeMembers = memberRepository.findByStatusOrderByRegistrationDateAscIdAsc(MemberStatus.ACTIVE);
+        if (activeMembers.size() < 2) {
+            return;
+        }
+
+        LocalDate today = LocalDate.now();
+        LocalDate latestDate = cookingAssignmentRepository.findMaxAssignmentDate()
+                .orElse(completedAssignment.getAssignmentDate());
+        LocalDate nextStartDate = latestDate.plusDays(1).isBefore(today) ? today : latestDate.plusDays(1);
+        long cycleDays = (activeMembers.size() + 1L) / 2L;
+        LocalDate nextEndDate = nextStartDate.plusDays(cycleDays - 1L);
+
+        generateForRangeInternal(
+                nextStartDate,
+                nextEndDate,
+                true,
+                triggeringUser,
+                activeMembers,
+                "Auto-assigned next cooking rotation cycle after all cooking duties completed");
     }
 
     private void validateDateRange(LocalDate startDate, LocalDate endDate) {

@@ -32,5 +32,8 @@ public interface CookingAssignmentRepository extends JpaRepository<CookingAssign
 
     Optional<CookingAssignment> findTopByAssignmentDateLessThanOrderByAssignmentDateDesc(LocalDate date);
 
+    @Query("SELECT MAX(ca.assignmentDate) FROM CookingAssignment ca")
+    Optional<LocalDate> findMaxAssignmentDate();
+
     long countByStatus(AssignmentStatus status);
 }
