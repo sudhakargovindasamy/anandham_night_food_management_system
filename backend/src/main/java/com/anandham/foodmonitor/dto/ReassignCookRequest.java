@@ -7,8 +7,8 @@ import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 
 public record ReassignCookRequest(
-        @Min(value = 1, message = "Slot order must be 1 or 2")
-        @Max(value = 2, message = "Slot order must be 1 or 2")
+        @Min(value = 1, message = "Slot order must be between 1 and 3")
+        @Max(value = 3, message = "Slot order must be between 1 and 3")
         short slotOrder,
         @NotNull(message = "New member ID is required")
         Long newMemberId,

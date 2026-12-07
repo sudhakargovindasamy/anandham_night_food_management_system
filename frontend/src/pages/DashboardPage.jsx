@@ -772,7 +772,7 @@ export function DashboardPage() {
             <EmptyState
               illustration="cooking-pot"
               title={`No cooking assignment for ${showingTomorrow ? 'tomorrow' : 'today'}`}
-              description={isAdmin ? 'Generate a cooking schedule to assign two cooks.' : 'Waiting for admin schedule.'}
+              description={isAdmin ? 'Assign cooking duties manually from the Cooking Schedule page.' : 'Waiting for admin schedule.'}
             />
           )}
         </Card>

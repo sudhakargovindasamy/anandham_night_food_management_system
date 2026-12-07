@@ -417,6 +417,134 @@ class RotationAndCompletionIntegrationTest {
         }
     }
 
+    @Test
+    void shouldAllowAdminToManuallyAssignAndEditOneToThreeCooksAcrossDatesAndEnforceRules() throws Exception {
+        Member cookA = createMember("MAN-01", "Manual Cook A", "9799000101", LocalDate.now().minusDays(10), MemberStatus.ACTIVE, "man_cook_a");
+        Member cookB = createMember("MAN-02", "Manual Cook B", "9799000102", LocalDate.now().minusDays(9), MemberStatus.ACTIVE, "man_cook_b");
+        Member cookC = createMember("MAN-03", "Manual Cook C", "9799000103", LocalDate.now().minusDays(8), MemberStatus.ACTIVE, "man_cook_c");
+        Member cleanerD = createMember("MAN-04", "Manual Cleaner D", "9799000104", LocalDate.now().minusDays(7), MemberStatus.ACTIVE, "man_clean_d");
+        String memberToken = loginAndExtractToken("man_cook_a", "Pass12345!");
+
+        LocalDate today = LocalDate.now();
+        LocalDate tomorrow = today.plusDays(1);
+
+        // Assign cleanerD on today via cleaning auto-generate / single-day range
+        generateCleaning(today, today);
+        long cleanerTodayId = cleaningAssignmentRepository.findByAssignmentDate(today).orElseThrow().getMember().getId();
+        List<Member> nonCleaners = List.of(cookA, cookB, cookC, cleanerD).stream()
+                .filter(m -> !m.getId().equals(cleanerTodayId))
+                .toList();
+        Member m1 = nonCleaners.get(0);
+        Member m2 = nonCleaners.get(1);
+        Member m3 = nonCleaners.get(2);
+
+        // Member role cannot call manual assign
+        mockMvc.perform(post("/api/cooking-assignments/manual")
+                        .header("Authorization", "Bearer " + memberToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "assignmentDate", today.toString(),
+                                "memberIds", List.of(m1.getId(), m2.getId()),
+                                "allowSameDayOverlap", false))))
+                .andExpect(status().isForbidden());
+
+        // Duplicate cooks on same date -> 400 Bad Request
+        mockMvc.perform(post("/api/cooking-assignments/manual")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "assignmentDate", today.toString(),
+                                "memberIds", List.of(m1.getId(), m1.getId()),
+                                "allowSameDayOverlap", false))))
+                .andExpect(status().isBadRequest());
+
+        // Selecting today's active cleaner without allowSameDayOverlap -> 409 Conflict
+        mockMvc.perform(post("/api/cooking-assignments/manual")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "assignmentDate", today.toString(),
+                                "memberIds", List.of(cleanerTodayId, m1.getId()),
+                                "allowSameDayOverlap", false))))
+                .andExpect(status().isConflict());
+
+        // Admin manually assigns 2 cooks for today
+        MvcResult createRes = mockMvc.perform(post("/api/cooking-assignments/manual")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "assignmentDate", today.toString(),
+                                "memberIds", List.of(m1.getId(), m2.getId()),
+                                "allowSameDayOverlap", false,
+                                "notes", "Night menu shift"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.assignmentDate").value(today.toString()))
+                .andExpect(jsonPath("$.status").value("PENDING"))
+                .andExpect(jsonPath("$.cooks.length()").value(2))
+                .andExpect(jsonPath("$.cooks[0].member.id").value(m1.getId()))
+                .andExpect(jsonPath("$.cooks[1].member.id").value(m2.getId()))
+                .andReturn();
+        long todayCookingId = objectMapper.readTree(createRes.getResponse().getContentAsString()).get("id").asLong();
+
+        // Admin manually updates today's pending assignment to 3 cooks (m1, m3, m2)
+        mockMvc.perform(post("/api/cooking-assignments/manual")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "assignmentDate", today.toString(),
+                                "memberIds", List.of(m1.getId(), m3.getId(), m2.getId()),
+                                "allowSameDayOverlap", false,
+                                "notes", "Festival special with 3 cooks"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cooks.length()").value(3))
+                .andExpect(jsonPath("$.cooks[2].slotOrder").value(3))
+                .andExpect(jsonPath("$.cooks[2].member.id").value(m2.getId()));
+
+        // Reassign slot 3 specifically to cleanerTodayId -> succeeds cleanly
+        mockMvc.perform(put("/api/cooking-assignments/{id}/reassign", todayCookingId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "slotOrder", 3,
+                                "newMemberId", cleanerTodayId,
+                                "reason", "Helping with extra dishes"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.cooks[2].member.id").value(cleanerTodayId));
+
+        // Bulk save across tomorrow and day+2
+        mockMvc.perform(post("/api/cooking-assignments/manual-bulk")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "entries", List.of(
+                                        Map.of("assignmentDate", tomorrow.toString(),
+                                                "memberIds", List.of(m1.getId(), m2.getId()),
+                                                "allowSameDayOverlap", true),
+                                        Map.of("assignmentDate", today.plusDays(2).toString(),
+                                                "memberIds", List.of(m3.getId()),
+                                                "allowSameDayOverlap", true))))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(2))
+                .andExpect(jsonPath("$[0].cooks.length()").value(2))
+                .andExpect(jsonPath("$[1].cooks.length()").value(1));
+
+        // Mark today COMPLETED -> further manual edits on today are rejected (409 Conflict)
+        mockMvc.perform(patch("/api/cooking-assignments/{id}/status", todayCookingId)
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "COMPLETED"))))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/cooking-assignments/manual")
+                        .header("Authorization", "Bearer " + adminToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "assignmentDate", today.toString(),
+                                "memberIds", List.of(m1.getId(), m2.getId()),
+                                "allowSameDayOverlap", true))))
+                .andExpect(status().isConflict());
+    }
+
     private int sendCompleteRequest(String token, long cookingId, CountDownLatch ready, CountDownLatch start)
             throws Exception {
         ready.countDown();

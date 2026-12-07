@@ -5,7 +5,7 @@ import { Button } from './Button'
 import { InputField, SelectField, TextareaField } from './FormFields'
 import { Modal } from './Modal'
 import { formatApiError } from '../services/apiClient'
-import { addDaysIso, todayIsoDate } from '../utils/date'
+import { addDaysIso, formatDisplayDate, todayIsoDate } from '../utils/date'
 
 export function assignmentStatusBadge(status) {
   if (status === 'COMPLETED') {
@@ -186,6 +186,393 @@ export function StatusUpdateModal({
           placeholder="Add any handover or completion note..."
           maxLength={250}
         />
+      </form>
+    </Modal>
+  )
+}
+
+function slotsToMemberIds(cooks = []) {
+  return [
+    String(cooks[0]?.member?.id || ''),
+    String(cooks[1]?.member?.id || ''),
+    String(cooks[2]?.member?.id || ''),
+  ]
+}
+
+function buildManualDayRows(startDate, daysCount, existingAssignments) {
+  const byDate = new Map((existingAssignments || []).map((a) => [a.assignmentDate, a]))
+  const rows = []
+  for (let i = 0; i < daysCount; i += 1) {
+    const date = addDaysIso(startDate, i)
+    const existing = byDate.get(date)
+    rows.push({
+      assignmentDate: date,
+      existingStatus: existing?.status || null,
+      cooks: existing ? slotsToMemberIds(existing.cooks) : ['', '', ''],
+      notes: existing?.notes || '',
+    })
+  }
+  return rows
+}
+
+function parseUniqueCookIds(slotValues, dateLabel) {
+  const selectedIds = slotValues.filter(Boolean).map(Number)
+  if (selectedIds.length === 0) {
+    return { error: `Select at least Cook #1 for ${dateLabel}.`, ids: [] }
+  }
+  if (new Set(selectedIds).size !== selectedIds.length) {
+    return { error: `Cannot assign the same member more than once on ${dateLabel}.`, ids: [] }
+  }
+  return { error: '', ids: selectedIds }
+}
+
+export function ManualCookingModal({
+  open,
+  initialDate = '',
+  activeMembers = [],
+  existingAssignments = [],
+  onClose,
+  onSaveSingle,
+  onSaveBulk,
+}) {
+  const [mode, setMode] = useState('single')
+  const [singleDate, setSingleDate] = useState(todayIsoDate())
+  const [singleCooks, setSingleCooks] = useState(['', '', ''])
+  const [singleNotes, setSingleNotes] = useState('')
+
+  const [bulkStartDate, setBulkStartDate] = useState(todayIsoDate())
+  const [bulkDays, setBulkDays] = useState(5)
+  const [bulkRows, setBulkRows] = useState([])
+
+  const [allowSameDayOverlap, setAllowSameDayOverlap] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState('')
+
+  const applySinglePrefill = (targetDate) => {
+    const existing = existingAssignments.find((a) => a.assignmentDate === targetDate)
+    if (existing) {
+      setSingleCooks(slotsToMemberIds(existing.cooks))
+      setSingleNotes(existing.notes || '')
+    } else {
+      setSingleCooks(['', '', ''])
+      setSingleNotes('')
+    }
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const targetDate = initialDate || todayIsoDate()
+    setMode('single')
+    setSingleDate(targetDate)
+    applySinglePrefill(targetDate)
+    setBulkStartDate(targetDate)
+    setBulkDays(5)
+    setBulkRows(buildManualDayRows(targetDate, 5, existingAssignments))
+    setAllowSameDayOverlap(false)
+    setError('')
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, initialDate])
+
+  const existingForSingle = existingAssignments.find((a) => a.assignmentDate === singleDate)
+  const singleCompleted = existingForSingle?.status === 'COMPLETED'
+
+  const handleSingleDateChange = (nextDate) => {
+    setSingleDate(nextDate)
+    applySinglePrefill(nextDate)
+    setError('')
+  }
+
+  const handleBulkRangeChange = (nextStart, nextDays) => {
+    const clampedDays = Math.max(1, Math.min(14, Number(nextDays) || 1))
+    setBulkStartDate(nextStart)
+    setBulkDays(clampedDays)
+    setBulkRows(buildManualDayRows(nextStart, clampedDays, existingAssignments))
+    setError('')
+  }
+
+  const handleBulkCookChange = (rowIndex, slotIdx, value) => {
+    setBulkRows((prev) =>
+      prev.map((row, idx) => {
+        if (idx !== rowIndex) return row
+        const nextCooks = [...row.cooks]
+        nextCooks[slotIdx] = value
+        return { ...row, cooks: nextCooks }
+      })
+    )
+  }
+
+  const handleSubmit = async (event) => {
+    event.preventDefault()
+    setError('')
+
+    if (mode === 'single') {
+      if (!singleDate) {
+        setError('Select an assignment date.')
+        return
+      }
+      if (singleCompleted) {
+        setError('Completed cooking duties cannot be overwritten. Revert status to PENDING first.')
+        return
+      }
+      const { error: cookErr, ids } = parseUniqueCookIds(singleCooks, singleDate)
+      if (cookErr) {
+        setError(cookErr)
+        return
+      }
+      setSubmitting(true)
+      try {
+        await onSaveSingle({
+          assignmentDate: singleDate,
+          memberIds: ids,
+          allowSameDayOverlap,
+          notes: singleNotes.trim() || null,
+        })
+        onClose()
+      } catch (err) {
+        setError(formatApiError(err, 'Unable to save cooking assignment'))
+      } finally {
+        setSubmitting(false)
+      }
+      return
+    }
+
+    const entries = []
+    for (const row of bulkRows) {
+      if (row.existingStatus === 'COMPLETED') continue
+      if (!row.cooks.some(Boolean)) continue
+      const { error: rowErr, ids } = parseUniqueCookIds(row.cooks, row.assignmentDate)
+      if (rowErr) {
+        setError(rowErr)
+        return
+      }
+      entries.push({
+        assignmentDate: row.assignmentDate,
+        memberIds: ids,
+        allowSameDayOverlap,
+        notes: row.notes?.trim() || null,
+      })
+    }
+
+    if (entries.length === 0) {
+      setError('Select cooks for at least one editable date before saving.')
+      return
+    }
+
+    setSubmitting(true)
+    try {
+      await onSaveBulk({ entries })
+      onClose()
+    } catch (err) {
+      setError(formatApiError(err, 'Unable to save multi-day cooking schedule'))
+    } finally {
+      setSubmitting(false)
+    }
+  }
+
+  const renderCookOptions = () =>
+    activeMembers.map((m) => (
+      <option key={m.id} value={m.id}>
+        {m.fullName} ({m.memberCode})
+      </option>
+    ))
+
+  return (
+    <Modal
+      open={open}
+      title="Manual Cooking Schedule Assignment"
+      panelClassName="modal-panel-wide"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="secondary" onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+          <Button
+            type="submit"
+            form="manual-cooking-form"
+            disabled={submitting || (mode === 'single' && singleCompleted)}
+          >
+            {submitting
+              ? 'Saving...'
+              : mode === 'single'
+              ? existingForSingle?.status === 'PENDING'
+                ? 'Update Cooks'
+                : 'Assign Cooks'
+              : 'Save Multi-Day Schedule'}
+          </Button>
+        </>
+      }
+    >
+      <form id="manual-cooking-form" className="stack-md" noValidate onSubmit={handleSubmit}>
+        <Alert tone="error">{error}</Alert>
+
+        <div className="start-option-grid" role="tablist" aria-label="Assignment mode">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'single'}
+            className={`start-option-card ${mode === 'single' ? 'selected' : ''}`}
+            onClick={() => {
+              setMode('single')
+              setError('')
+            }}
+            disabled={submitting}
+          >
+            <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>Single Date</span>
+            <span className="mobile-feed-meta">Assign or edit 1–3 cooks for one night</span>
+          </button>
+
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mode === 'bulk'}
+            className={`start-option-card ${mode === 'bulk' ? 'selected' : ''}`}
+            onClick={() => {
+              setMode('bulk')
+              setError('')
+            }}
+            disabled={submitting}
+          >
+            <span style={{ fontWeight: 700, fontSize: 'var(--text-sm)' }}>Multi-Day Schedule</span>
+            <span className="mobile-feed-meta">Fill cooks across multiple upcoming nights</span>
+          </button>
+        </div>
+
+        {mode === 'single' ? (
+          <>
+            <InputField
+              label="Cooking Date"
+              name="assignmentDate"
+              type="date"
+              value={singleDate}
+              onChange={(e) => handleSingleDateChange(e.target.value)}
+              required
+            />
+
+            {existingForSingle?.status === 'PENDING' && (
+              <Alert tone="info">
+                Pending cooking schedule exists on {formatDisplayDate(singleDate)} — saving will update its cooks.
+              </Alert>
+            )}
+            {singleCompleted && (
+              <Alert tone="warning">
+                {formatDisplayDate(singleDate)} is already Completed. Revert its status to Pending first before editing.
+              </Alert>
+            )}
+
+            <div className="manual-cooks-grid">
+              {[0, 1, 2].map((slotIdx) => (
+                <SelectField
+                  key={slotIdx}
+                  label={slotIdx === 0 ? 'Cook #1 *' : `Cook #${slotIdx + 1} (Optional)`}
+                  name={`singleCook${slotIdx + 1}`}
+                  value={singleCooks[slotIdx]}
+                  disabled={singleCompleted || submitting}
+                  onChange={(e) => {
+                    const next = [...singleCooks]
+                    next[slotIdx] = e.target.value
+                    setSingleCooks(next)
+                  }}
+                >
+                  <option value="">{slotIdx === 0 ? 'Select member...' : 'None'}</option>
+                  {renderCookOptions()}
+                </SelectField>
+              ))}
+            </div>
+
+            <InputField
+              label="Notes (optional)"
+              name="manualNotes"
+              value={singleNotes}
+              onChange={(e) => setSingleNotes(e.target.value)}
+              placeholder="e.g., Festival dinner shift"
+              disabled={singleCompleted || submitting}
+              maxLength={500}
+            />
+          </>
+        ) : (
+          <div className="stack-md">
+            <div className="grid-two-col">
+              <InputField
+                label="Start Date"
+                name="bulkStartDate"
+                type="date"
+                value={bulkStartDate}
+                onChange={(e) => handleBulkRangeChange(e.target.value, bulkDays)}
+                disabled={submitting}
+              />
+              <SelectField
+                label="Number of Days"
+                name="bulkDays"
+                value={bulkDays}
+                onChange={(e) => handleBulkRangeChange(bulkStartDate, e.target.value)}
+                disabled={submitting}
+              >
+                {[2, 3, 5, 7, 10, 14].map((d) => (
+                  <option key={d} value={d}>
+                    {d} Days
+                  </option>
+                ))}
+              </SelectField>
+            </div>
+
+            <p className="field-hint">
+              Select 1 to 3 cooks on any date you want to schedule or update. Dates left blank are skipped.
+            </p>
+
+            <div className="stack-sm">
+              {bulkRows.map((row, rowIdx) => {
+                const isCompleted = row.existingStatus === 'COMPLETED'
+                return (
+                  <div key={row.assignmentDate} className="manual-day-card">
+                    <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
+                      <div>
+                        <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>
+                          {formatDisplayDate(row.assignmentDate)}
+                        </span>{' '}
+                        <span className="mono" style={{ fontSize: 'var(--text-xs)', color: 'var(--color-text-muted)' }}>
+                          ({row.assignmentDate})
+                        </span>
+                      </div>
+                      {row.existingStatus === 'COMPLETED' ? (
+                        <Badge tone="success">Completed (Locked)</Badge>
+                      ) : row.existingStatus === 'PENDING' ? (
+                        <Badge tone="warning">Pending (Will Update)</Badge>
+                      ) : (
+                        <Badge tone="neutral">New</Badge>
+                      )}
+                    </div>
+                    <div className="manual-cooks-grid">
+                      {[0, 1, 2].map((slotIdx) => (
+                        <SelectField
+                          key={slotIdx}
+                          label={`Cook #${slotIdx + 1}`}
+                          name={`bulk_${row.assignmentDate}_${slotIdx}`}
+                          value={row.cooks[slotIdx]}
+                          disabled={isCompleted || submitting}
+                          onChange={(e) => handleBulkCookChange(rowIdx, slotIdx, e.target.value)}
+                        >
+                          <option value="">{slotIdx === 0 ? 'Skip / Select...' : 'None'}</option>
+                          {renderCookOptions()}
+                        </SelectField>
+                      ))}
+                    </div>
+                  </div>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
+        <label className="row-wrap" style={{ fontSize: 'var(--text-sm)', cursor: 'pointer' }}>
+          <input
+            type="checkbox"
+            checked={allowSameDayOverlap}
+            onChange={(e) => setAllowSameDayOverlap(e.target.checked)}
+            disabled={submitting}
+          />
+          <span>Allow same-day overlap with kitchen cleaner if needed</span>
+        </label>
       </form>
     </Modal>
   )

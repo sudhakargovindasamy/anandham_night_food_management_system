@@ -9,7 +9,7 @@ import { InputField, SelectField } from '../components/FormFields'
 import { LoadingSpinner } from '../components/LoadingSpinner'
 import { Modal } from '../components/Modal'
 import {
-  GenerateScheduleModal,
+  ManualCookingModal,
   StatusUpdateModal,
   assignmentStatusBadge,
 } from '../components/ScheduleActionModals'
@@ -30,7 +30,8 @@ export function CookingPage() {
   const [error, setError] = useState('')
   const [feedback, setFeedback] = useState('')
 
-  const [generateOpen, setGenerateOpen] = useState(false)
+  const [manualOpen, setManualOpen] = useState(false)
+  const [manualInitialDate, setManualInitialDate] = useState('')
   const [statusTarget, setStatusTarget] = useState(null)
   const [reassignTarget, setReassignTarget] = useState(null)
   const [reassignSlot, setReassignSlot] = useState('1')
@@ -66,6 +67,17 @@ export function CookingPage() {
       .catch(() => {})
   }, [isAdmin])
 
+  useEffect(() => {
+    if (!feedback) return undefined
+    const timer = setTimeout(() => setFeedback(''), 3000)
+    return () => clearTimeout(timer)
+  }, [feedback])
+
+  const openManualModal = (date = '') => {
+    setManualInitialDate(date || todayIsoDate())
+    setManualOpen(true)
+  }
+
   const openReassignModal = (assignment) => {
     setReassignTarget(assignment)
     setReassignSlot('1')
@@ -77,15 +89,30 @@ export function CookingPage() {
     setReassignError('')
   }
 
-  const handleGenerate = async (payload) => {
-    const result = await cookingApi.generate(payload)
-    setFeedback(
-      `Generated ${result.createdCount} cooking assignment(s)` +
-        (result.skippedCount > 0 ? ` (${result.skippedCount} existing date(s) skipped).` : '.')
-    )
-    if (payload.startDate < fromDate) setFromDate(payload.startDate)
-    if (payload.endDate > toDate) setToDate(payload.endDate)
+  const syncRangeAndReload = async (startDate, endDate, message) => {
+    setFeedback(message)
+    if (startDate && startDate < fromDate) setFromDate(startDate)
+    if (endDate && endDate > toDate) setToDate(endDate)
     await loadData()
+  }
+
+  const handleSaveManualSingle = async (payload) => {
+    await cookingApi.manual(payload)
+    await syncRangeAndReload(
+      payload.assignmentDate,
+      payload.assignmentDate,
+      `Saved manual cooking assignment for ${payload.assignmentDate}.`
+    )
+  }
+
+  const handleSaveManualBulk = async (payload) => {
+    const saved = await cookingApi.manualBulk(payload)
+    const dates = payload.entries.map((e) => e.assignmentDate).sort()
+    await syncRangeAndReload(
+      dates[0],
+      dates[dates.length - 1],
+      `Saved ${saved?.length ?? payload.entries.length} cooking assignment(s).`
+    )
   }
 
   const handleStatusUpdate = async (id, payload) => {
@@ -133,11 +160,11 @@ export function CookingPage() {
         <div>
           <h1 className="page-title">Cooking Schedule</h1>
           <p className="page-subtitle">
-            Two active hostel members are fairly paired each night based on cumulative history
+            Admin manually assigns 1 to 3 active members for each night cooking duty
           </p>
         </div>
         {isAdmin && (
-          <Button onClick={() => setGenerateOpen(true)}>Generate Cooking Schedule</Button>
+          <Button onClick={() => openManualModal(todayIsoDate())}>Assign Cooking Schedule</Button>
         )}
       </div>
 
@@ -195,7 +222,7 @@ export function CookingPage() {
               title="No cooking assignments in this range"
               description={
                 isAdmin
-                  ? 'Tap "Generate Cooking Schedule" to create assignments.'
+                  ? 'Tap "Assign Cooking Schedule" to assign cooks manually.'
                   : 'No cooking shifts found for the selected filter.'
               }
             />
@@ -259,6 +286,11 @@ export function CookingPage() {
                           {isAdmin ? 'Update Status' : 'Mark Completed'}
                         </Button>
                       )}
+                      {isAdmin && r.status === 'PENDING' && (
+                        <Button variant="ghost" size="sm" onClick={() => openManualModal(r.assignmentDate)}>
+                          Edit Cooks
+                        </Button>
+                      )}
                       {isAdmin && (
                         <Button variant="ghost" size="sm" onClick={() => openReassignModal(r)}>
                           Reassign Cook
@@ -286,7 +318,7 @@ export function CookingPage() {
             emptyTitle="No cooking assignments in this range"
             emptyDescription={
               isAdmin
-                ? 'Click "Generate Cooking Schedule" to create assignments.'
+                ? 'Click "Assign Cooking Schedule" to assign cooks manually.'
                 : 'No cooking shifts found for the selected filter.'
             }
             emptyIllustration="cooking-pot"
@@ -357,6 +389,11 @@ export function CookingPage() {
                         {isAdmin ? 'Update Status' : 'Mark Completed'}
                       </Button>
                     )}
+                    {isAdmin && r.status === 'PENDING' && (
+                      <Button variant="ghost" size="sm" onClick={() => openManualModal(r.assignmentDate)}>
+                        Edit Cooks
+                      </Button>
+                    )}
                     {isAdmin && (
                       <Button variant="ghost" size="sm" onClick={() => openReassignModal(r)}>
                         Reassign Cook
@@ -371,12 +408,14 @@ export function CookingPage() {
       </Card>
       </div>
 
-      <GenerateScheduleModal
-        open={generateOpen}
-        title="Generate Cooking Schedule"
-        overlapHint="Requires at least 2 active non-cleaning members per date unless overlap override is checked."
-        onClose={() => setGenerateOpen(false)}
-        onGenerate={handleGenerate}
+      <ManualCookingModal
+        open={manualOpen}
+        initialDate={manualInitialDate}
+        activeMembers={activeMembers}
+        existingAssignments={assignments}
+        onClose={() => setManualOpen(false)}
+        onSaveSingle={handleSaveManualSingle}
+        onSaveBulk={handleSaveManualBulk}
       />
 
       <StatusUpdateModal

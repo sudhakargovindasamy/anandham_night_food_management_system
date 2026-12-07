@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { Icon } from './Icons'
 
-export function Modal({ open, title, onClose, children, footer }) {
+export function Modal({ open, title, onClose, children, footer, panelClassName = '' }) {
   useEffect(() => {
     if (!open) return undefined
     const onKeyDown = (event) => {
@@ -17,7 +17,7 @@ export function Modal({ open, title, onClose, children, footer }) {
 
   return (
     <div className="modal-backdrop" role="dialog" aria-modal="true" aria-label={title}>
-      <div className="modal-panel">
+      <div className={`modal-panel ${panelClassName}`.trim()}>
         <div className="modal-header">
           <h3 className="modal-title">{title}</h3>
           <button

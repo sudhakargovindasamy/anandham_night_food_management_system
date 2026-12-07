@@ -56,10 +56,30 @@ public class NotificationService {
 
     @Transactional
     public void notifyCookingAssigned(Member member, Member partner, LocalDate date) {
-        String partnerText = partner != null ? " with " + partner.getFullName() : "";
+        List<Member> peers = partner != null ? List.of(partner) : List.of();
+        notifyCookingAssigned(member, peers, date);
+    }
+
+    @Transactional
+    public void notifyCookingAssigned(Member member, List<Member> coCooks, LocalDate date) {
+        String partnerText = formatPartnerText(member, coCooks);
         String title = "Cooking Duty Assigned (" + date + ")";
         String message = "Anandham Hostel: You are scheduled for night cooking duty on " + date + partnerText + ".";
         dispatchDualChannel(member, NotificationType.COOKING_ASSIGNED, title, message, date);
+    }
+
+    private String formatPartnerText(Member member, List<Member> cooks) {
+        if (cooks == null || cooks.isEmpty()) {
+            return "";
+        }
+        List<String> partnerNames = cooks.stream()
+                .filter(c -> c != null && (member == null || !c.getId().equals(member.getId())))
+                .map(Member::getFullName)
+                .toList();
+        if (partnerNames.isEmpty()) {
+            return "";
+        }
+        return " with " + String.join(" & ", partnerNames);
     }
 
     @Transactional
@@ -83,14 +103,12 @@ public class NotificationService {
         CookingAssignment cooking = cookingAssignmentRepository.findByAssignmentDate(targetDate).orElse(null);
         if (cooking != null) {
             List<Member> cooks = cooking.getMembers().stream().map(s -> s.getMember()).toList();
-            for (int i = 0; i < cooks.size(); i++) {
-                Member cook = cooks.get(i);
-                Member partner = cooks.size() > 1 ? cooks.get(i == 0 ? 1 : 0) : null;
+            for (Member cook : cooks) {
                 String title = "Cooking Reminder (" + targetDate + ")";
                 boolean alreadySent = notificationRepository.existsByRecipientMemberIdAndTypeAndReferenceDateAndChannelAndTitle(
                         cook.getId(), NotificationType.UPCOMING_REMINDER, targetDate, NotificationChannel.IN_APP, title);
                 if (!alreadySent) {
-                    String partnerText = partner != null ? " with " + partner.getFullName() : "";
+                    String partnerText = formatPartnerText(cook, cooks);
                     dispatchDualChannel(
                             cook,
                             NotificationType.UPCOMING_REMINDER,

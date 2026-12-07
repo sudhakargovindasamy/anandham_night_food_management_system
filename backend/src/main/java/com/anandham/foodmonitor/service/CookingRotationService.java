@@ -2,11 +2,14 @@ package com.anandham.foodmonitor.service;
 
 import com.anandham.foodmonitor.dto.CookingAssignmentDto;
 import com.anandham.foodmonitor.dto.GenerateScheduleRequest;
+import com.anandham.foodmonitor.dto.ManualBulkCookingAssignmentRequest;
+import com.anandham.foodmonitor.dto.ManualCookingAssignmentRequest;
 import com.anandham.foodmonitor.dto.ReassignCookRequest;
 import com.anandham.foodmonitor.dto.ScheduleGenerationResponse;
 import com.anandham.foodmonitor.dto.UpdateAssignmentStatusRequest;
 import com.anandham.foodmonitor.entity.AssignmentStatus;
 import com.anandham.foodmonitor.entity.AssignmentType;
+import com.anandham.foodmonitor.entity.CleaningAssignment;
 import com.anandham.foodmonitor.entity.CookingAssignment;
 import com.anandham.foodmonitor.entity.CookingAssignmentMember;
 import com.anandham.foodmonitor.entity.Member;
@@ -26,6 +29,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.stream.Collectors;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -174,6 +178,166 @@ public class CookingRotationService {
     }
 
     @Transactional
+    public CookingAssignmentDto assignManual(ManualCookingAssignmentRequest request) {
+        advisoryLockService.acquireTransactionLock(COOKING_LOCK_KEY);
+        User currentUser = currentUserService.requireCurrentUser();
+        return assignManualSingleInternal(request, currentUser);
+    }
+
+    @Transactional
+    public List<CookingAssignmentDto> assignManualBulk(ManualBulkCookingAssignmentRequest request) {
+        advisoryLockService.acquireTransactionLock(COOKING_LOCK_KEY);
+        User currentUser = currentUserService.requireCurrentUser();
+
+        Set<LocalDate> seenDates = new HashSet<>();
+        List<CookingAssignmentDto> results = new ArrayList<>(request.entries().size());
+        for (ManualCookingAssignmentRequest entry : request.entries()) {
+            if (!seenDates.add(entry.assignmentDate())) {
+                throw new BadRequestException("Duplicate cooking date in request: " + entry.assignmentDate());
+            }
+            results.add(assignManualSingleInternal(entry, currentUser));
+        }
+        return results;
+    }
+
+    private CookingAssignmentDto assignManualSingleInternal(
+            ManualCookingAssignmentRequest request,
+            User currentUser) {
+        LocalDate date = request.assignmentDate();
+        Set<Long> uniqueIds = new HashSet<>();
+        List<Member> selectedMembers = new ArrayList<>(request.memberIds().size());
+        for (Long memberId : request.memberIds()) {
+            if (!uniqueIds.add(memberId)) {
+                throw new BadRequestException("Select distinct members for cooking on " + date);
+            }
+            Member member = memberRepository.findById(memberId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Selected cook member not found"));
+            if (member.getStatus() != MemberStatus.ACTIVE) {
+                throw new BusinessConflictException(
+                        "Cannot assign inactive member " + member.getFullName() + " to cooking");
+            }
+            selectedMembers.add(member);
+        }
+
+        if (!request.allowSameDayOverlap()) {
+            CleaningAssignment sameDayCleaning = cleaningAssignmentRepository.findByAssignmentDate(date).orElse(null);
+            if (sameDayCleaning != null && uniqueIds.contains(sameDayCleaning.getMember().getId())) {
+                throw new BusinessConflictException(
+                        sameDayCleaning.getMember().getFullName()
+                                + " is already assigned to kitchen cleaning on " + date
+                                + ". Choose another cook or allow same-day overlap.");
+            }
+        }
+
+        String trimmedNotes = null;
+        if (request.notes() != null) {
+            String trimmed = request.notes().trim();
+            trimmedNotes = trimmed.isEmpty() ? null : trimmed;
+        }
+
+        CookingAssignment existing = cookingAssignmentRepository.findByAssignmentDate(date).orElse(null);
+        Instant now = Instant.now();
+
+        if (existing != null) {
+            CookingAssignment locked = cookingAssignmentRepository.findByIdForUpdate(existing.getId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Cooking assignment not found"));
+            if (locked.getStatus() == AssignmentStatus.COMPLETED) {
+                throw new BusinessConflictException(
+                        "Cooking duty on " + date + " is already COMPLETED. Revert status to PENDING before modifying.");
+            }
+
+            List<Member> previousMembers = locked.getMembers().stream()
+                    .map(CookingAssignmentMember::getMember)
+                    .toList();
+            Set<Long> previousIds = previousMembers.stream().map(Member::getId).collect(Collectors.toSet());
+
+            locked.getMembers().clear();
+            cookingAssignmentRepository.saveAndFlush(locked);
+
+            for (int i = 0; i < selectedMembers.size(); i++) {
+                locked.addMemberSlot(selectedMembers.get(i), (short) (i + 1));
+            }
+            if (request.notes() != null) {
+                locked.setNotes(trimmedNotes);
+            }
+
+            CookingAssignment saved = cookingAssignmentRepository.save(locked);
+
+            for (Member prev : previousMembers) {
+                if (!uniqueIds.contains(prev.getId())) {
+                    historyService.record(
+                            AssignmentType.COOKING,
+                            date,
+                            prev,
+                            "MANUALLY_REMOVED",
+                            currentUser,
+                            "Removed from manual cooking schedule update by admin '"
+                                    + currentUser.getUsername() + "' at " + now);
+                    notificationService.notifyAssignmentChanged(
+                            prev,
+                            "Cooking",
+                            date,
+                            "You were removed from kitchen cooking duty on " + date + " by admin update.");
+                }
+            }
+
+            for (int i = 0; i < selectedMembers.size(); i++) {
+                Member assigned = selectedMembers.get(i);
+                String partners = formatOtherNames(assigned, selectedMembers);
+                historyService.record(
+                        AssignmentType.COOKING,
+                        date,
+                        assigned,
+                        previousIds.contains(assigned.getId()) ? "MANUALLY_UPDATED" : "MANUALLY_ASSIGNED",
+                        currentUser,
+                        "Manually assigned to cooking (Slot " + (i + 1) + ")"
+                                + (partners.isEmpty() ? "" : " with " + partners)
+                                + " by admin '" + currentUser.getUsername() + "'");
+                if (!previousIds.contains(assigned.getId())) {
+                    notificationService.notifyCookingAssigned(assigned, selectedMembers, date);
+                }
+            }
+
+            return dtoMapper.toCookingDto(saved);
+        }
+
+        CookingAssignment assignment = new CookingAssignment();
+        assignment.setAssignmentDate(date);
+        assignment.setStatus(AssignmentStatus.PENDING);
+        assignment.setCreatedByUser(currentUser);
+        assignment.setNotes(trimmedNotes);
+        for (int i = 0; i < selectedMembers.size(); i++) {
+            assignment.addMemberSlot(selectedMembers.get(i), (short) (i + 1));
+        }
+
+        CookingAssignment saved = cookingAssignmentRepository.save(assignment);
+
+        for (int i = 0; i < selectedMembers.size(); i++) {
+            Member assigned = selectedMembers.get(i);
+            String partners = formatOtherNames(assigned, selectedMembers);
+            historyService.record(
+                    AssignmentType.COOKING,
+                    date,
+                    assigned,
+                    "MANUALLY_ASSIGNED",
+                    currentUser,
+                    "Manually assigned to cooking (Slot " + (i + 1) + ")"
+                            + (partners.isEmpty() ? "" : " with " + partners)
+                            + " by admin '" + currentUser.getUsername() + "'");
+            notificationService.notifyCookingAssigned(assigned, selectedMembers, date);
+        }
+
+        return dtoMapper.toCookingDto(saved);
+    }
+
+    private String formatOtherNames(Member self, List<Member> members) {
+        return members.stream()
+                .filter(m -> !m.getId().equals(self.getId()))
+                .map(Member::getFullName)
+                .collect(Collectors.joining(" & "));
+    }
+
+    @Transactional
     public CookingAssignmentDto reassignCook(Long assignmentId, ReassignCookRequest request) {
         User currentUser = currentUserService.requireCurrentUser();
         CookingAssignment assignment = cookingAssignmentRepository.findByIdForUpdate(assignmentId)
@@ -232,12 +396,10 @@ public class CookingRotationService {
                 saved.getAssignmentDate(),
                 "Your cooking duty on " + saved.getAssignmentDate() + " was reassigned to " + newMember.getFullName() + ".");
 
-        Member partner = saved.getMembers().stream()
-                .filter(s -> s.getSlotOrder() != request.slotOrder())
-                .map(CookingAssignmentMember::getMember)
-                .findFirst()
-                .orElse(null);
-        String partnerText = partner != null ? " with partner " + partner.getFullName() : "";
+        String partners = formatOtherNames(
+                newMember,
+                saved.getMembers().stream().map(CookingAssignmentMember::getMember).toList());
+        String partnerText = partners.isEmpty() ? "" : " with partner " + partners;
         notificationService.notifyAssignmentChanged(
                 newMember,
                 "Cooking",

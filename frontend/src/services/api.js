@@ -66,6 +66,16 @@ export const cookingApi = {
       method: 'POST',
       body: payload,
     }),
+  manual: (payload) =>
+    apiRequest('/api/cooking-assignments/manual', {
+      method: 'POST',
+      body: payload,
+    }),
+  manualBulk: (payload) =>
+    apiRequest('/api/cooking-assignments/manual-bulk', {
+      method: 'POST',
+      body: payload,
+    }),
   reassign: (id, payload) =>
     apiRequest(`/api/cooking-assignments/${id}/reassign`, {
       method: 'PUT',

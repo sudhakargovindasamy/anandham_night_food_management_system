@@ -2,6 +2,8 @@ package com.anandham.foodmonitor.controller;
 
 import com.anandham.foodmonitor.dto.CookingAssignmentDto;
 import com.anandham.foodmonitor.dto.GenerateScheduleRequest;
+import com.anandham.foodmonitor.dto.ManualBulkCookingAssignmentRequest;
+import com.anandham.foodmonitor.dto.ManualCookingAssignmentRequest;
 import com.anandham.foodmonitor.dto.ReassignCookRequest;
 import com.anandham.foodmonitor.dto.ScheduleGenerationResponse;
 import com.anandham.foodmonitor.dto.UpdateAssignmentStatusRequest;
@@ -63,6 +65,22 @@ public class CookingAssignmentController {
     public ResponseEntity<ScheduleGenerationResponse<CookingAssignmentDto>> generateSchedule(
             @Valid @RequestBody GenerateScheduleRequest request) {
         return ResponseEntity.ok(cookingRotationService.generateSchedule(request));
+    }
+
+    @PostMapping("/manual")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Manually assign or update 1 to 3 cooks for a specific date")
+    public ResponseEntity<CookingAssignmentDto> assignManual(
+            @Valid @RequestBody ManualCookingAssignmentRequest request) {
+        return ResponseEntity.ok(cookingRotationService.assignManual(request));
+    }
+
+    @PostMapping("/manual-bulk")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Manually assign or update cooking schedules across multiple dates")
+    public ResponseEntity<List<CookingAssignmentDto>> assignManualBulk(
+            @Valid @RequestBody ManualBulkCookingAssignmentRequest request) {
+        return ResponseEntity.ok(cookingRotationService.assignManualBulk(request));
     }
 
     @PutMapping("/{id}/reassign")
