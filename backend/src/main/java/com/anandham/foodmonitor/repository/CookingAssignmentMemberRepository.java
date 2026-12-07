@@ -16,6 +16,21 @@ public interface CookingAssignmentMemberRepository extends JpaRepository<Cooking
         LocalDate getLastDate();
     }
 
+    interface MemberWorkloadCounts {
+        Long getMemberId();
+        Long getTotalCount();
+        Long getCompletedCount();
+    }
+
+    @Query("""
+            SELECT cam.member.id AS memberId,
+                   COUNT(cam.id) AS totalCount,
+                   SUM(CASE WHEN cam.cookingAssignment.status = com.anandham.foodmonitor.entity.AssignmentStatus.COMPLETED THEN 1L ELSE 0L END) AS completedCount
+            FROM CookingAssignmentMember cam
+            GROUP BY cam.member.id
+            """)
+    List<MemberWorkloadCounts> aggregateWorkloadCounts();
+
     @Query("""
             SELECT cam.member.id AS memberId,
                    COUNT(cam.id) AS totalCount,

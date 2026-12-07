@@ -42,12 +42,11 @@ export function CookingPage() {
     setError('')
     setLoading(true)
     try {
-      const spanDays = Math.max(45, activeMembers.length + 14)
       const data = myOnly && isMember
         ? await cookingApi.my()
         : await cookingApi.list({
             from: addDaysIso(todayIsoDate(), -7),
-            to: addDaysIso(todayIsoDate(), spanDays),
+            to: addDaysIso(todayIsoDate(), 60),
           })
       setAssignments(data || [])
     } catch (err) {
@@ -55,7 +54,7 @@ export function CookingPage() {
     } finally {
       setLoading(false)
     }
-  }, [myOnly, isMember, activeMembers.length])
+  }, [myOnly, isMember])
 
   useEffect(() => {
     loadData()

@@ -12,6 +12,9 @@ import com.anandham.foodmonitor.repository.FoodRecordRepository;
 import com.anandham.foodmonitor.security.CurrentUserService;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,10 +49,29 @@ public class FoodService {
     public List<FoodRecordDto> getByDateRange(LocalDate fromDate, LocalDate toDate) {
         LocalDate from = fromDate != null ? fromDate : LocalDate.now().minusDays(14);
         LocalDate to = toDate != null ? toDate : LocalDate.now().plusDays(14);
-        return foodRecordRepository.findByAssignmentDateBetweenOrderByAssignmentDateDesc(from, to)
-                .stream()
-                .map(this::toDtoWithCooks)
+        List<FoodRecord> records = foodRecordRepository.findByAssignmentDateBetweenOrderByAssignmentDateDesc(from, to);
+        boolean needsLookup = records.stream().anyMatch(r -> r.getCookingAssignment() == null);
+        Map<LocalDate, CookingAssignment> cookingByDate = needsLookup
+                ? cookingAssignmentRepository.findByAssignmentDateBetweenOrderByAssignmentDateAsc(from, to).stream()
+                        .collect(Collectors.toMap(CookingAssignment::getAssignmentDate, Function.identity(), (a, b) -> a))
+                : Map.of();
+        return records.stream()
+                .map(r -> r.getCookingAssignment() != null
+                        ? dtoMapper.toFoodRecordDto(r)
+                        : toDtoWithKnownCooking(r, cookingByDate.get(r.getAssignmentDate())))
                 .toList();
+    }
+
+    public FoodRecordDto buildRecordDtoForDate(
+            LocalDate date,
+            FoodRecord existingRecord,
+            CookingAssignment existingCooking) {
+        if (existingRecord != null) {
+            return existingRecord.getCookingAssignment() != null
+                    ? dtoMapper.toFoodRecordDto(existingRecord)
+                    : toDtoWithKnownCooking(existingRecord, existingCooking);
+        }
+        return toEmptyDtoWithCooking(date, existingCooking);
     }
 
     @Transactional
@@ -110,6 +132,10 @@ public class FoodService {
         }
         CookingAssignment cooking = cookingAssignmentRepository.findByAssignmentDate(record.getAssignmentDate())
                 .orElse(null);
+        return toDtoWithKnownCooking(record, cooking);
+    }
+
+    private FoodRecordDto toDtoWithKnownCooking(FoodRecord record, CookingAssignment cooking) {
         return new FoodRecordDto(
                 record.getId(),
                 record.getAssignmentDate(),
@@ -126,6 +152,10 @@ public class FoodService {
 
     private FoodRecordDto buildEmptyRecordForDate(LocalDate date) {
         CookingAssignment cooking = cookingAssignmentRepository.findByAssignmentDate(date).orElse(null);
+        return toEmptyDtoWithCooking(date, cooking);
+    }
+
+    private FoodRecordDto toEmptyDtoWithCooking(LocalDate date, CookingAssignment cooking) {
         return new FoodRecordDto(
                 null,
                 date,

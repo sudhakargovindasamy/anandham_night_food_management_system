@@ -20,6 +20,22 @@ public interface CleaningAssignmentRepository extends JpaRepository<CleaningAssi
         LocalDate getLastDate();
     }
 
+    interface MemberCleaningWorkloadCounts {
+        Long getMemberId();
+        Long getTotalCount();
+        Long getCompletedCount();
+    }
+
+    @Query("""
+            SELECT ca.member.id AS memberId,
+                   COUNT(ca.id) AS totalCount,
+                   SUM(CASE WHEN ca.status = com.anandham.foodmonitor.entity.AssignmentStatus.COMPLETED THEN 1L ELSE 0L END) AS completedCount
+            FROM CleaningAssignment ca
+            WHERE ca.status <> com.anandham.foodmonitor.entity.AssignmentStatus.REMOVED
+            GROUP BY ca.member.id
+            """)
+    List<MemberCleaningWorkloadCounts> aggregateWorkloadCounts();
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT ca FROM CleaningAssignment ca WHERE ca.id = :id")
     Optional<CleaningAssignment> findByIdForUpdate(@Param("id") Long id);

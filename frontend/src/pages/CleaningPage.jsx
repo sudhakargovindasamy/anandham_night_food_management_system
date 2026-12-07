@@ -49,12 +49,11 @@ export function CleaningPage() {
     setError('')
     setLoading(true)
     try {
-      const spanDays = Math.max(45, (preview?.durationDays ?? 14) + 14)
       const data = myOnly && isMember
         ? await cleaningApi.my()
         : await cleaningApi.list({
             from: addDaysIso(todayIsoDate(), -7),
-            to: addDaysIso(todayIsoDate(), spanDays),
+            to: addDaysIso(todayIsoDate(), 60),
           })
       setAssignments((data || []).filter((r) => r.status !== 'REMOVED'))
     } catch (err) {
@@ -62,7 +61,7 @@ export function CleaningPage() {
     } finally {
       setLoading(false)
     }
-  }, [myOnly, isMember, preview?.durationDays])
+  }, [myOnly, isMember])
 
   const loadAdminMetadata = useCallback(async () => {
     if (!isAdmin) return

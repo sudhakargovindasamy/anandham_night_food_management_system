@@ -152,8 +152,7 @@ public class NotificationService {
                 .stream()
                 .map(dtoMapper::toNotificationDto)
                 .toList();
-        long unread = notificationRepository.countByRecipientMemberIdAndChannelAndReadFalse(
-                memberId, NotificationChannel.IN_APP);
+        long unread = items.stream().filter(n -> !n.read()).count();
         return new MyNotificationsResponse(unread, items);
     }
 

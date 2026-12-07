@@ -7,14 +7,20 @@ import com.anandham.foodmonitor.dto.FoodRecordDto;
 import com.anandham.foodmonitor.entity.AssignmentStatus;
 import com.anandham.foodmonitor.entity.CleaningAssignment;
 import com.anandham.foodmonitor.entity.CookingAssignment;
+import com.anandham.foodmonitor.entity.FoodRecord;
 import com.anandham.foodmonitor.entity.Member;
 import com.anandham.foodmonitor.entity.MemberStatus;
 import com.anandham.foodmonitor.repository.CleaningAssignmentRepository;
 import com.anandham.foodmonitor.repository.CookingAssignmentMemberRepository;
 import com.anandham.foodmonitor.repository.CookingAssignmentRepository;
+import com.anandham.foodmonitor.repository.FoodRecordRepository;
 import com.anandham.foodmonitor.repository.MemberRepository;
 import java.time.LocalDate;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,6 +31,7 @@ public class DashboardService {
     private final CookingAssignmentRepository cookingAssignmentRepository;
     private final CookingAssignmentMemberRepository cookingMemberRepository;
     private final CleaningAssignmentRepository cleaningAssignmentRepository;
+    private final FoodRecordRepository foodRecordRepository;
     private final FoodService foodService;
     private final DtoMapper dtoMapper;
 
@@ -33,12 +40,14 @@ public class DashboardService {
             CookingAssignmentRepository cookingAssignmentRepository,
             CookingAssignmentMemberRepository cookingMemberRepository,
             CleaningAssignmentRepository cleaningAssignmentRepository,
+            FoodRecordRepository foodRecordRepository,
             FoodService foodService,
             DtoMapper dtoMapper) {
         this.memberRepository = memberRepository;
         this.cookingAssignmentRepository = cookingAssignmentRepository;
         this.cookingMemberRepository = cookingMemberRepository;
         this.cleaningAssignmentRepository = cleaningAssignmentRepository;
+        this.foodRecordRepository = foodRecordRepository;
         this.foodService = foodService;
         this.dtoMapper = dtoMapper;
     }
@@ -49,16 +58,30 @@ public class DashboardService {
         LocalDate tomorrow = today.plusDays(1);
         LocalDate weekAhead = today.plusDays(7);
 
-        long activeMembers = memberRepository.countByStatus(MemberStatus.ACTIVE);
+        // Batch fetch 8-day window of cooking and cleaning in 2 queries instead of separate per-day queries
+        List<CookingAssignment> windowCooking = cookingAssignmentRepository
+                .findByAssignmentDateBetweenOrderByAssignmentDateAsc(today, weekAhead);
+        Map<LocalDate, CookingAssignment> cookingByDate = windowCooking.stream()
+                .collect(Collectors.toMap(CookingAssignment::getAssignmentDate, Function.identity(), (a, b) -> a));
 
-        CookingAssignment todayCookEntity = cookingAssignmentRepository.findByAssignmentDate(today).orElse(null);
-        CleaningAssignment todayCleanEntity = cleaningAssignmentRepository.findByAssignmentDate(today).orElse(null);
+        List<CleaningAssignment> windowCleaning = cleaningAssignmentRepository
+                .findByAssignmentDateBetweenAndStatusNotOrderByAssignmentDateAsc(
+                        today, weekAhead, AssignmentStatus.REMOVED);
+        List<CleaningAssignmentDto> windowCleaningDtos = CleaningRotationService
+                .toCleaningDtosWithReplacementInfo(cleaningAssignmentRepository, dtoMapper, windowCleaning);
+        Map<LocalDate, CleaningAssignment> cleaningByDate = windowCleaning.stream()
+                .collect(Collectors.toMap(CleaningAssignment::getAssignmentDate, Function.identity(), (a, b) -> a));
+        Map<LocalDate, CleaningAssignmentDto> cleaningDtoByDate = windowCleaningDtos.stream()
+                .collect(Collectors.toMap(CleaningAssignmentDto::assignmentDate, Function.identity(), (a, b) -> a));
+
+        CookingAssignment todayCookEntity = cookingByDate.get(today);
+        CleaningAssignment todayCleanEntity = cleaningByDate.get(today);
         long todayPending = countWithStatus(todayCookEntity, todayCleanEntity, AssignmentStatus.PENDING);
         long todayCompleted = countWithStatus(todayCookEntity, todayCleanEntity, AssignmentStatus.COMPLETED);
         long todayTotal = todayPending + todayCompleted;
 
-        CookingAssignment tomorrowCookEntity = cookingAssignmentRepository.findByAssignmentDate(tomorrow).orElse(null);
-        CleaningAssignment tomorrowCleanEntity = cleaningAssignmentRepository.findByAssignmentDate(tomorrow).orElse(null);
+        CookingAssignment tomorrowCookEntity = cookingByDate.get(tomorrow);
+        CleaningAssignment tomorrowCleanEntity = cleaningByDate.get(tomorrow);
         long tomorrowPending = countWithStatus(tomorrowCookEntity, tomorrowCleanEntity, AssignmentStatus.PENDING);
         long tomorrowCompleted = countWithStatus(tomorrowCookEntity, tomorrowCleanEntity, AssignmentStatus.COMPLETED);
         long tomorrowTotal = tomorrowPending + tomorrowCompleted;
@@ -71,44 +94,48 @@ public class DashboardService {
         long dailyCompleted = showingTomorrow ? tomorrowCompleted : todayCompleted;
 
         CookingAssignmentDto todayCooking = todayCookEntity != null ? dtoMapper.toCookingDto(todayCookEntity) : null;
-        CleaningAssignmentDto todayCleaning = todayCleanEntity != null
-                ? CleaningRotationService.toCleaningDtosWithReplacementInfo(
-                        cleaningAssignmentRepository, dtoMapper, List.of(todayCleanEntity)).get(0)
-                : null;
-        FoodRecordDto todayFood = foodService.getByDate(today);
+        CleaningAssignmentDto todayCleaning = cleaningDtoByDate.get(today);
+
+        Map<LocalDate, FoodRecord> foodByDate = foodRecordRepository
+                .findByAssignmentDateBetweenOrderByAssignmentDateDesc(today, tomorrow)
+                .stream()
+                .collect(Collectors.toMap(FoodRecord::getAssignmentDate, Function.identity(), (a, b) -> a));
+        FoodRecordDto todayFood = foodService.buildRecordDtoForDate(today, foodByDate.get(today), todayCookEntity);
+        FoodRecordDto tomorrowFood = foodService.buildRecordDtoForDate(tomorrow, foodByDate.get(tomorrow), tomorrowCookEntity);
 
         CookingAssignmentDto activeCooking = showingTomorrow
                 ? (tomorrowCookEntity != null ? dtoMapper.toCookingDto(tomorrowCookEntity) : null)
                 : todayCooking;
-        CleaningAssignmentDto activeCleaning = showingTomorrow
-                ? (tomorrowCleanEntity != null
-                        ? CleaningRotationService.toCleaningDtosWithReplacementInfo(
-                                cleaningAssignmentRepository, dtoMapper, List.of(tomorrowCleanEntity)).get(0)
-                        : null)
-                : todayCleaning;
-        FoodRecordDto activeFood = showingTomorrow ? foodService.getByDate(tomorrow) : todayFood;
+        CleaningAssignmentDto activeCleaning = showingTomorrow ? cleaningDtoByDate.get(tomorrow) : todayCleaning;
+        FoodRecordDto activeFood = showingTomorrow ? tomorrowFood : todayFood;
 
-        LocalDate upcomingStart = activeDutyDate.plusDays(1);
-        List<CookingAssignmentDto> upcomingCooking = upcomingStart.isAfter(weekAhead)
-                ? List.of()
-                : cookingAssignmentRepository
-                        .findByAssignmentDateBetweenOrderByAssignmentDateAsc(upcomingStart, weekAhead)
-                        .stream()
-                        .map(dtoMapper::toCookingDto)
-                        .toList();
+        List<CookingAssignmentDto> upcomingCooking = windowCooking.stream()
+                .filter(ca -> ca.getAssignmentDate().isAfter(activeDutyDate))
+                .map(dtoMapper::toCookingDto)
+                .toList();
 
-        List<CleaningAssignmentDto> upcomingCleaning = upcomingStart.isAfter(weekAhead)
-                ? List.of()
-                : CleaningRotationService.toCleaningDtosWithReplacementInfo(
-                        cleaningAssignmentRepository,
-                        dtoMapper,
-                        cleaningAssignmentRepository
-                                .findByAssignmentDateBetweenAndStatusNotOrderByAssignmentDateAsc(
-                                        upcomingStart, weekAhead, AssignmentStatus.REMOVED));
+        List<CleaningAssignmentDto> upcomingCleaning = windowCleaningDtos.stream()
+                .filter(dto -> dto.assignmentDate().isAfter(activeDutyDate))
+                .toList();
 
-        List<DashboardSummaryDto.MemberWorkloadDto> workload = memberRepository.findAllByOrderByStatusAscFullNameAsc()
-                .stream()
-                .map(this::buildMemberWorkload)
+        // Batch workload aggregation in 2 GROUP BY queries instead of 4 queries per member
+        List<Member> allMembers = memberRepository.findAllByOrderByStatusAscFullNameAsc();
+        long activeMembers = allMembers.stream().filter(m -> m.getStatus() == MemberStatus.ACTIVE).count();
+
+        Map<Long, CookingAssignmentMemberRepository.MemberWorkloadCounts> cookingStats = new HashMap<>();
+        for (CookingAssignmentMemberRepository.MemberWorkloadCounts row : cookingMemberRepository.aggregateWorkloadCounts()) {
+            cookingStats.put(row.getMemberId(), row);
+        }
+        Map<Long, CleaningAssignmentRepository.MemberCleaningWorkloadCounts> cleaningStats = new HashMap<>();
+        for (CleaningAssignmentRepository.MemberCleaningWorkloadCounts row : cleaningAssignmentRepository.aggregateWorkloadCounts()) {
+            cleaningStats.put(row.getMemberId(), row);
+        }
+
+        List<DashboardSummaryDto.MemberWorkloadDto> workload = allMembers.stream()
+                .map(member -> buildMemberWorkload(
+                        member,
+                        cookingStats.get(member.getId()),
+                        cleaningStats.get(member.getId())))
                 .toList();
 
         return new DashboardSummaryDto(
@@ -145,11 +172,14 @@ public class DashboardService {
         return count;
     }
 
-    private DashboardSummaryDto.MemberWorkloadDto buildMemberWorkload(Member member) {
-        long cookingTotal = cookingMemberRepository.countByMemberId(member.getId());
-        long cookingDone = cookingMemberRepository.countByMemberIdAndStatus(member.getId(), AssignmentStatus.COMPLETED);
-        long cleaningTotal = cleaningAssignmentRepository.countByMemberId(member.getId());
-        long cleaningDone = cleaningAssignmentRepository.countByMemberIdAndStatus(member.getId(), AssignmentStatus.COMPLETED);
+    private DashboardSummaryDto.MemberWorkloadDto buildMemberWorkload(
+            Member member,
+            CookingAssignmentMemberRepository.MemberWorkloadCounts cookingRow,
+            CleaningAssignmentRepository.MemberCleaningWorkloadCounts cleaningRow) {
+        long cookingTotal = cookingRow != null && cookingRow.getTotalCount() != null ? cookingRow.getTotalCount() : 0L;
+        long cookingDone = cookingRow != null && cookingRow.getCompletedCount() != null ? cookingRow.getCompletedCount() : 0L;
+        long cleaningTotal = cleaningRow != null && cleaningRow.getTotalCount() != null ? cleaningRow.getTotalCount() : 0L;
+        long cleaningDone = cleaningRow != null && cleaningRow.getCompletedCount() != null ? cleaningRow.getCompletedCount() : 0L;
 
         long total = cookingTotal + cleaningTotal;
         long completed = cookingDone + cleaningDone;
