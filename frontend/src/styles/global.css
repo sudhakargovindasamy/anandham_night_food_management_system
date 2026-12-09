@@ -13,8 +13,38 @@ body {
   font-size: 16px;
   line-height: var(--leading-normal);
   color: var(--color-text-primary);
+  caret-color: var(--color-primary);
   background-color: var(--color-bg-canvas);
+  background-image:
+    radial-gradient(circle at 12% 10%, rgba(255, 255, 255, 0.65) 0%, transparent 45%),
+    radial-gradient(circle at 88% 14%, rgba(253, 226, 226, 0.55) 0%, transparent 42%),
+    radial-gradient(circle at 82% 88%, rgba(226, 248, 243, 0.50) 0%, transparent 44%);
+  background-attachment: fixed;
   -webkit-font-smoothing: antialiased;
+}
+
+::selection {
+  background-color: rgba(190, 30, 30, 0.16);
+  color: var(--color-text-primary);
+}
+
+::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--color-bg-subtle);
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(138, 118, 104, 0.34);
+  border-radius: var(--radius-full);
+  border: 2px solid var(--color-bg-subtle);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(138, 118, 104, 0.5);
 }
 
 h1,
@@ -28,6 +58,7 @@ p {
 a {
   color: inherit;
   text-decoration: none;
+  text-underline-offset: 3px;
 }
 
 button,
@@ -44,7 +75,7 @@ button {
 
 /* Immediate, high-contrast focus ring (no animation delay) */
 :focus-visible {
-  outline: 2px solid var(--color-primary);
+  outline: 2.5px solid var(--color-primary);
   outline-offset: 2px;
 }
 
@@ -53,12 +84,13 @@ button {
   top: -100px;
   left: var(--space-4);
   z-index: 100;
-  padding: 0.6rem 1rem;
+  padding: 0.6rem 1.1rem;
   border-radius: var(--radius-md);
-  background-color: var(--color-primary);
+  background: linear-gradient(180deg, var(--color-primary-bright), var(--color-primary));
   color: var(--color-text-inverse);
+  box-shadow: var(--clay-shadow-primary);
   font-size: var(--text-sm);
-  font-weight: 600;
+  font-weight: 700;
 }
 
 .skip-link:focus {
@@ -85,9 +117,9 @@ button {
 
 .page-title {
   font-size: var(--text-2xl);
-  font-weight: 700;
+  font-weight: 800;
   line-height: var(--leading-tight);
-  letter-spacing: -0.02em;
+  letter-spacing: -0.025em;
   color: var(--color-text-primary);
 }
 

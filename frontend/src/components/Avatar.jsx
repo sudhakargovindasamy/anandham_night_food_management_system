@@ -6,10 +6,25 @@ export function MemberAvatar({ name, tone = 'neutral', size = 32 }) {
 
   const palette =
     tone === 'cooking'
-      ? { bg: 'var(--color-primary-soft)', color: 'var(--color-primary)', border: 'var(--color-primary-border)' }
+      ? {
+          bg: 'var(--color-primary-soft)',
+          color: 'var(--color-primary)',
+          border: 'var(--color-primary-border)',
+          shadow: '0 4px 10px -3px rgba(190, 30, 30, 0.2), inset 0 2px 3px rgba(255, 255, 255, 0.9), inset -1px -2px 4px rgba(190, 30, 30, 0.14)',
+        }
       : tone === 'cleaning'
-        ? { bg: 'var(--color-accent-teal-soft)', color: 'var(--color-accent-teal)', border: '#99f6e4' }
-        : { bg: 'var(--color-bg-subtle)', color: 'var(--color-text-secondary)', border: 'var(--color-border)' }
+        ? {
+            bg: 'var(--color-accent-teal-soft)',
+            color: 'var(--color-accent-teal)',
+            border: 'var(--color-accent-teal-border)',
+            shadow: '0 4px 10px -3px rgba(15, 118, 110, 0.2), inset 0 2px 3px rgba(255, 255, 255, 0.9), inset -1px -2px 4px rgba(15, 118, 110, 0.14)',
+          }
+        : {
+            bg: 'var(--color-surface-elevated)',
+            color: 'var(--color-text-secondary)',
+            border: 'var(--color-border)',
+            shadow: 'var(--clay-shadow-pill)',
+          }
 
   return (
     <span
@@ -23,7 +38,8 @@ export function MemberAvatar({ name, tone = 'neutral', size = 32 }) {
         borderRadius: 'var(--radius-full)',
         backgroundColor: palette.bg,
         color: palette.color,
-        border: `1px solid ${palette.border}`,
+        border: `1.5px solid ${palette.border}`,
+        boxShadow: palette.shadow,
         fontSize: size < 30 ? '0.72rem' : '0.78rem',
         fontWeight: 700,
         flexShrink: 0,

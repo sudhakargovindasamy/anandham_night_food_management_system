@@ -129,16 +129,10 @@ export function NotificationsPage() {
               {myNotifications.map((n) => (
                 <div
                   key={n.id}
+                  className={`duty-person-row ${n.read ? '' : 'duty-person-row-unread'}`.trim()}
                   style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
                     gap: '0.75rem',
-                    padding: '0.85rem 1rem',
-                    borderRadius: 'var(--radius-md)',
-                    border: '1px solid var(--color-border)',
-                    backgroundColor: n.read ? 'var(--color-surface)' : 'var(--color-primary-soft)',
+                    padding: '0.9rem 1.05rem',
                   }}
                 >
                   <div className="stack-sm" style={{ gap: '0.25rem', flex: '1 1 300px' }}>

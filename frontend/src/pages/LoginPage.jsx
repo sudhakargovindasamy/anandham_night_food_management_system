@@ -45,7 +45,6 @@ export function LoginPage() {
         alignItems: 'center',
         justifyContent: 'center',
         padding: '1.5rem',
-        backgroundColor: 'var(--color-bg-canvas)',
       }}
     >
       <div style={{ width: '100%', maxWidth: '430px' }} className="stack-md">

@@ -1,48 +1,54 @@
 :root {
-  /* Color Palette: Rich Crimson & White on Warm Off-White Canvas */
-  --color-bg-canvas: #f8f7f6;
-  --color-bg-subtle: #f2efed;
-  --color-surface: #ffffff;
-  --color-surface-hover: #fbfaf9;
+  /* Color Palette: Warm Porcelain Clay & Rich Terracotta Crimson */
+  --color-bg-canvas: #f3ede6;
+  --color-bg-canvas-accent: #e9dfd4;
+  --color-bg-subtle: #ede5dc;
+  --color-surface: #fffcfa;
+  --color-surface-elevated: #ffffff;
+  --color-surface-hover: #fbf6f1;
+  --color-surface-recessed: #f5efe8;
 
-  --color-primary: #b91c1c;
-  --color-primary-hover: #991b1b;
-  --color-primary-soft: #fef2f2;
-  --color-primary-border: #fecaca;
+  --color-primary: #be1e1e;
+  --color-primary-bright: #d42b2b;
+  --color-primary-hover: #a11717;
+  --color-primary-soft: #fdeeee;
+  --color-primary-border: #fbc9c9;
 
-  --color-secondary: #b91c1c;
-  --color-secondary-soft: #fef2f2;
+  --color-secondary: #be1e1e;
+  --color-secondary-soft: #fdeeee;
 
   --color-accent-teal: #0f766e;
-  --color-accent-teal-soft: #f0fdfa;
+  --color-accent-teal-soft: #e6faf6;
+  --color-accent-teal-border: #9ee6da;
 
-  /* Text Hierarchy (Dark charcoal ink, >= 4.5:1 muted) */
-  --color-text-primary: #18181b;
-  --color-text-secondary: #3f3f46;
-  --color-text-muted: #57534e;
+  /* Text Hierarchy (Warm espresso ink, >= 4.5:1 on clay & pastel fills) */
+  --color-text-primary: #1f1916;
+  --color-text-secondary: #473e38;
+  --color-text-muted: #665b53;
   --color-text-inverse: #ffffff;
 
-  /* Borders (subtle hairlines) */
-  --color-border: #e7e5e4;
-  --color-border-strong: #d6d3d1;
-  --color-rule: #f2f0ee;
+  /* Clay Rim & Hairline Borders */
+  --color-border: rgba(255, 255, 255, 0.86);
+  --color-border-subtle: rgba(168, 146, 130, 0.22);
+  --color-border-strong: rgba(146, 124, 108, 0.34);
+  --color-rule: rgba(168, 146, 130, 0.18);
 
   /* Semantic Status Colors */
-  --color-success-text: #166534;
-  --color-success-bg: #dcfce7;
-  --color-success-border: #bbf7d0;
+  --color-success-text: #14532d;
+  --color-success-bg: #dff9ea;
+  --color-success-border: #b3efc9;
 
-  --color-warning-text: #92400e;
-  --color-warning-bg: #fef3c7;
-  --color-warning-border: #fde68a;
+  --color-warning-text: #7c3508;
+  --color-warning-bg: #fef1cf;
+  --color-warning-border: #fad888;
 
   --color-danger-text: #991b1b;
   --color-danger-bg: #fee2e2;
   --color-danger-border: #fecaca;
 
   --color-info-text: #991b1b;
-  --color-info-bg: #fef2f2;
-  --color-info-border: #fecaca;
+  --color-info-bg: #fdeeee;
+  --color-info-border: #fbc9c9;
 
   /* Typography */
   --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
@@ -67,27 +73,73 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
 
-  /* Unified Radius Scale */
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 10px;
+  /* Claymorphism Sculpted Radius Scale */
+  --radius-sm: 12px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+  --radius-xl: 28px;
   --radius-full: 9999px;
 
-  /* Shadows (flat at rest, shadow only on floating overlays & hover lift) */
-  --shadow-xs: none;
-  --shadow-sm: 0 4px 12px rgba(24, 24, 27, 0.06);
-  --shadow-md: 0 12px 28px rgba(24, 24, 27, 0.14);
+  /* Claymorphism Sculpted Depth Layers */
+  --clay-shadow-card:
+    0 14px 28px -8px rgba(72, 48, 34, 0.11),
+    0 4px 10px -2px rgba(72, 48, 34, 0.06),
+    inset 0 2px 4px rgba(255, 255, 255, 0.94),
+    inset -3px -5px 12px rgba(178, 152, 134, 0.16);
+
+  --clay-shadow-tile:
+    0 10px 22px -6px rgba(72, 48, 34, 0.10),
+    0 3px 8px -2px rgba(72, 48, 34, 0.05),
+    inset 0 2px 4px rgba(255, 255, 255, 0.94),
+    inset -2px -4px 10px rgba(178, 152, 134, 0.15);
+
+  --clay-shadow-tile-hover:
+    0 16px 30px -8px rgba(72, 48, 34, 0.14),
+    0 6px 12px -3px rgba(72, 48, 34, 0.07),
+    inset 0 2px 5px rgba(255, 255, 255, 0.98),
+    inset -3px -5px 12px rgba(178, 152, 134, 0.18);
+
+  --clay-shadow-well:
+    inset 2px 3px 6px rgba(146, 120, 102, 0.14),
+    inset -2px -2px 5px rgba(255, 255, 255, 0.90);
+
+  --clay-shadow-pill:
+    0 4px 10px -3px rgba(72, 48, 34, 0.09),
+    inset 0 1.5px 2px rgba(255, 255, 255, 0.88),
+    inset -1px -2px 4px rgba(164, 138, 120, 0.12);
+
+  --clay-shadow-primary:
+    0 10px 20px -5px rgba(185, 28, 28, 0.34),
+    0 3px 8px -2px rgba(140, 18, 18, 0.18),
+    inset 0 2px 4px rgba(255, 214, 214, 0.45),
+    inset -2px -4px 8px rgba(102, 12, 12, 0.34);
+
+  --clay-shadow-primary-hover:
+    0 14px 26px -6px rgba(185, 28, 28, 0.40),
+    0 4px 10px -2px rgba(140, 18, 18, 0.22),
+    inset 0 2px 5px rgba(255, 224, 224, 0.55),
+    inset -2px -4px 8px rgba(102, 12, 12, 0.38);
+
+  --clay-shadow-modal:
+    0 24px 56px -12px rgba(48, 30, 20, 0.24),
+    0 8px 20px -4px rgba(48, 30, 20, 0.12),
+    inset 0 3px 6px rgba(255, 255, 255, 0.96),
+    inset -4px -6px 14px rgba(178, 152, 134, 0.18);
+
+  --shadow-xs: var(--clay-shadow-pill);
+  --shadow-sm: var(--clay-shadow-tile);
+  --shadow-md: var(--clay-shadow-modal);
 
   /* Layout */
-  --sidebar-width: 248px;
-  --topbar-height: 58px;
-  --container-max: 1200px;
+  --sidebar-width: 256px;
+  --topbar-height: 60px;
+  --container-max: 1220px;
 
   /* Motion Tokens */
-  --ease-ui: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-ui: cubic-bezier(0.22, 1, 0.36, 1);
   --ease-enter: cubic-bezier(0.22, 1, 0.36, 1);
-  --m-in: 150ms;
-  --m-out: 120ms;
-  --m-press: 90ms;
-  --transition-fast: 140ms var(--ease-ui);
+  --m-in: 180ms;
+  --m-out: 140ms;
+  --m-press: 100ms;
+  --transition-fast: 160ms var(--ease-ui);
 }
