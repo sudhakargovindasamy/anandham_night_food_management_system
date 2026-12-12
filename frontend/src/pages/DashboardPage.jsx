@@ -13,15 +13,16 @@ import { KpiStrip } from '../components/StatCard'
 import { DataTable } from '../components/Table'
 import { assignmentStatusBadge } from '../components/ScheduleActionModals'
 import { useAuth } from '../hooks/useAuth'
-import { cleaningApi, cookingApi, dashboardApi, notificationsApi } from '../services/api'
+import { cleaningApi, cookingApi, dashboardApi, foodApi, notificationsApi } from '../services/api'
 import { formatApiError } from '../services/apiClient'
-import { formatDisplayDate } from '../utils/date'
+import { addDaysIso, formatDisplayDate, todayIsoDate } from '../utils/date'
 
 export function DashboardPage() {
   const { user, isAdmin, isMember, unreadCount, setUnreadCount } = useAuth()
   const [summary, setSummary] = useState(null)
   const [myCooking, setMyCooking] = useState([])
   const [myCleaning, setMyCleaning] = useState([])
+  const [completeFoodDates, setCompleteFoodDates] = useState(() => new Set())
   const [recentAlerts, setRecentAlerts] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -31,15 +32,30 @@ export function DashboardPage() {
   const loadDashboard = useCallback(async () => {
     setError('')
     try {
-      const [summaryData, cookList, cleanList, notifData] = await Promise.all([
+      const [summaryData, cookList, cleanList, foodList, notifData] = await Promise.all([
         dashboardApi.getSummary(),
         isMember ? cookingApi.my() : Promise.resolve([]),
         isMember ? cleaningApi.my() : Promise.resolve([]),
+        isMember
+          ? foodApi.list({ from: addDaysIso(todayIsoDate(), -7), to: addDaysIso(todayIsoDate(), 60) }).catch(() => [])
+          : Promise.resolve([]),
         user?.memberId ? notificationsApi.my().catch(() => null) : Promise.resolve(null),
       ])
       setSummary(summaryData)
       setMyCooking(cookList || [])
       setMyCleaning(cleanList || [])
+      setCompleteFoodDates(
+        new Set(
+          (foodList || [])
+            .filter(
+              (r) =>
+                r?.mealInfo?.trim() &&
+                r?.items?.length > 0 &&
+                r.items.every((item) => item.itemName?.trim() && item.quantityOrPortion?.trim())
+            )
+            .map((r) => r.assignmentDate)
+        )
+      )
       if (notifData) {
         setRecentAlerts(notifData.notifications || [])
         setUnreadCount(notifData.unreadCount || 0)
@@ -70,6 +86,11 @@ export function DashboardPage() {
   )
   const isActiveCleaner = Boolean(
     user?.memberId && activeCleaning?.member?.id === user.memberId
+  )
+  const hasActiveFoodDetails = Boolean(
+    activeFood?.mealInfo?.trim() &&
+      activeFood?.items?.length > 0 &&
+      activeFood.items.every((item) => item.itemName?.trim() && item.quantityOrPortion?.trim())
   )
 
   const updateCookingStatus = async (assignmentId, nextStatus, existingNotes = '') => {
@@ -315,13 +336,19 @@ export function DashboardPage() {
                       </div>
                     </div>
                   </div>
-                  <Button
-                    size="sm"
-                    disabled={actionBusy}
-                    onClick={() => updateCookingStatus(nextMyCooking.id, 'COMPLETED', nextMyCooking.notes)}
-                  >
-                    Done
-                  </Button>
+                  {isAdmin || completeFoodDates.has(nextMyCooking.assignmentDate) ? (
+                    <Button
+                      size="sm"
+                      disabled={actionBusy}
+                      onClick={() => updateCookingStatus(nextMyCooking.id, 'COMPLETED', nextMyCooking.notes)}
+                    >
+                      Done
+                    </Button>
+                  ) : (
+                    <Link to={`/food?date=${nextMyCooking.assignmentDate}`} className="btn btn-primary btn-sm">
+                      Fill Food
+                    </Link>
+                  )}
                 </div>
               )}
               {nextMyCleaning && (
@@ -382,22 +409,27 @@ export function DashboardPage() {
                 ))}
               </div>
               <div className="mobile-feed-actions">
-                {(isAdmin || (isActiveCook && activeCooking.status !== 'COMPLETED')) && (
-                  <Button
-                    variant={activeCooking.status === 'COMPLETED' ? 'secondary' : 'primary'}
-                    size="sm"
-                    disabled={actionBusy}
-                    onClick={() =>
-                      updateCookingStatus(
-                        activeCooking.id,
-                        activeCooking.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED',
-                        activeCooking.notes
-                      )
-                    }
-                  >
-                    {activeCooking.status === 'COMPLETED' ? 'Reopen as Pending' : 'Mark Cooking Completed'}
-                  </Button>
-                )}
+                {(isAdmin || (isActiveCook && activeCooking.status !== 'COMPLETED')) &&
+                  (isAdmin || hasActiveFoodDetails ? (
+                    <Button
+                      variant={activeCooking.status === 'COMPLETED' ? 'secondary' : 'primary'}
+                      size="sm"
+                      disabled={actionBusy}
+                      onClick={() =>
+                        updateCookingStatus(
+                          activeCooking.id,
+                          activeCooking.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED',
+                          activeCooking.notes
+                        )
+                      }
+                    >
+                      {activeCooking.status === 'COMPLETED' ? 'Reopen as Pending' : 'Mark Cooking Completed'}
+                    </Button>
+                  ) : (
+                    <Link to={`/food?date=${activeDate}`} className="btn btn-primary btn-sm">
+                      Fill Daily Food First
+                    </Link>
+                  ))}
                 <Link to="/cooking" className="btn btn-ghost btn-sm">
                   Full schedule
                 </Link>
@@ -675,15 +707,20 @@ export function DashboardPage() {
                       </div>
                       <div className="row-wrap" style={{ gap: '0.5rem' }}>
                         {assignmentStatusBadge(assignment.status)}
-                        {assignment.status === 'PENDING' && (
-                          <Button
-                            size="sm"
-                            disabled={actionBusy}
-                            onClick={() => updateCookingStatus(assignment.id, 'COMPLETED', assignment.notes)}
-                          >
-                            Mark Completed
-                          </Button>
-                        )}
+                        {assignment.status === 'PENDING' &&
+                          (isAdmin || completeFoodDates.has(assignment.assignmentDate) ? (
+                            <Button
+                              size="sm"
+                              disabled={actionBusy}
+                              onClick={() => updateCookingStatus(assignment.id, 'COMPLETED', assignment.notes)}
+                            >
+                              Mark Completed
+                            </Button>
+                          ) : (
+                            <Link to={`/food?date=${assignment.assignmentDate}`} className="btn btn-primary btn-sm">
+                              Fill Daily Food
+                            </Link>
+                          ))}
                       </div>
                     </div>
                   )
@@ -787,21 +824,36 @@ export function DashboardPage() {
                 </p>
               )}
               {(isAdmin || (isActiveCook && activeCooking.status !== 'COMPLETED')) && (
-                <div>
-                  <Button
-                    variant={activeCooking.status === 'COMPLETED' ? 'secondary' : 'primary'}
-                    size="sm"
-                    disabled={actionBusy}
-                    onClick={() =>
-                      updateCookingStatus(
-                        activeCooking.id,
-                        activeCooking.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED',
-                        activeCooking.notes
-                      )
-                    }
-                  >
-                    {activeCooking.status === 'COMPLETED' ? 'Reopen as Pending' : 'Mark Cooking Completed'}
-                  </Button>
+                <div className="stack-sm" style={{ gap: '0.4rem' }}>
+                  {isAdmin || hasActiveFoodDetails ? (
+                    <div>
+                      <Button
+                        variant={activeCooking.status === 'COMPLETED' ? 'secondary' : 'primary'}
+                        size="sm"
+                        disabled={actionBusy}
+                        onClick={() =>
+                          updateCookingStatus(
+                            activeCooking.id,
+                            activeCooking.status === 'COMPLETED' ? 'PENDING' : 'COMPLETED',
+                            activeCooking.notes
+                          )
+                        }
+                      >
+                        {activeCooking.status === 'COMPLETED' ? 'Reopen as Pending' : 'Mark Cooking Completed'}
+                      </Button>
+                    </div>
+                  ) : (
+                    <>
+                      <div>
+                        <Link to={`/food?date=${activeDate}`} className="btn btn-primary btn-sm">
+                          Fill Daily Food First
+                        </Link>
+                      </div>
+                      <p className="field-hint">
+                        Assigned cooks must save Daily Food details for this date before marking cooking completed.
+                      </p>
+                    </>
+                  )}
                 </div>
               )}
               {!isAdmin && isActiveCook && activeCooking.status === 'COMPLETED' && (

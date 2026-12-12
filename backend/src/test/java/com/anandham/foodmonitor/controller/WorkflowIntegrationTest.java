@@ -241,6 +241,30 @@ class WorkflowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mealInfo").value("Chapathi and Veg Kurma"));
 
+        // Assigned cook cannot mark today's cooking complete before saving Daily Food details -> 409 Conflict
+        mockMvc.perform(patch("/api/cooking-assignments/{id}/status", todayCookId)
+                        .header("Authorization", "Bearer " + cook1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "COMPLETED"))))
+                .andExpect(status().isConflict());
+
+        // Mandatory fields check on Daily Food: blank mealInfo or blank quantity/portion rejected -> 400 Bad Request
+        mockMvc.perform(put("/api/food/{date}", today)
+                        .header("Authorization", "Bearer " + cook1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "mealInfo", "   ",
+                                "items", List.of(Map.of("itemName", "Chapathi", "quantityOrPortion", "45 pcs"))))))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/food/{date}", today)
+                        .header("Authorization", "Bearer " + cook1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "mealInfo", "Chapathi & Kurma",
+                                "items", List.of(Map.of("itemName", "Chapathi", "quantityOrPortion", ""))))))
+                .andExpect(status().isBadRequest());
+
         // Assigned cook can edit today's food
         mockMvc.perform(put("/api/food/{date}", today)
                         .header("Authorization", "Bearer " + cook1Token)

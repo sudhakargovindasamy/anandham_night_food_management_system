@@ -292,7 +292,16 @@ class RotationAndCompletionIntegrationTest {
                         .content(objectMapper.writeValueAsString(Map.of("status", "COMPLETED"))))
                 .andExpect(status().isForbidden());
 
-        // Assigned cook 1 marks cooking COMPLETED -> 200
+        // Assigned cook 1 cannot mark cooking COMPLETED before saving Daily Food details -> 409 Conflict
+        mockMvc.perform(patch("/api/cooking-assignments/{id}/status", cookingId)
+                        .header("Authorization", "Bearer " + cook1Token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("status", "COMPLETED"))))
+                .andExpect(status().isConflict());
+
+        // After cook 1 fills mandatory Daily Food details, cook 1 can mark cooking COMPLETED -> 200
+        saveFoodForDate(cook1Token, targetDate);
+
         mockMvc.perform(patch("/api/cooking-assignments/{id}/status", cookingId)
                         .header("Authorization", "Bearer " + cook1Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -366,6 +375,7 @@ class RotationAndCompletionIntegrationTest {
 
         String alphaToken = loginAndExtractToken("alpha_x", "Pass12345!");
         String betaToken = loginAndExtractToken("beta_x", "Pass12345!");
+        saveFoodForDate(alphaToken, target);
 
         CountDownLatch ready = new CountDownLatch(2);
         CountDownLatch start = new CountDownLatch(1);
@@ -584,6 +594,7 @@ class RotationAndCompletionIntegrationTest {
 
         // Completing Day 1 alone must NOT auto-generate Cycle 2 yet while Day 2 is still PENDING
         String cook1Token = loginAndExtractToken("ck_auto_1", "Pass12345!");
+        saveFoodForDate(cook1Token, today);
         mockMvc.perform(patch("/api/cooking-assignments/{id}/status", day1Id)
                         .header("Authorization", "Bearer " + cook1Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -593,6 +604,7 @@ class RotationAndCompletionIntegrationTest {
 
         // Completing Day 2 (final pending duty) automatically generates next 2-day round-robin cooking cycle
         String cook3Token = loginAndExtractToken("ck_auto_3", "Pass12345!");
+        saveFoodForDate(cook3Token, today.plusDays(1));
         mockMvc.perform(patch("/api/cooking-assignments/{id}/status", day2Id)
                         .header("Authorization", "Bearer " + cook3Token)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -610,6 +622,16 @@ class RotationAndCompletionIntegrationTest {
         allRows.get(2).getMembers().forEach(s -> cycle2Members.add(s.getMember().getId()));
         allRows.get(3).getMembers().forEach(s -> cycle2Members.add(s.getMember().getId()));
         assertThat(cycle2Members).containsExactlyInAnyOrder(m1.getId(), m2.getId(), m3.getId(), m4.getId());
+    }
+
+    private void saveFoodForDate(String token, LocalDate date) throws Exception {
+        mockMvc.perform(put("/api/food/{date}", date)
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "mealInfo", "Idli & Sambar",
+                                "items", List.of(Map.of("itemName", "Idli", "quantityOrPortion", "60 pcs"))))))
+                .andExpect(status().isOk());
     }
 
     private int sendCompleteRequest(String token, long cookingId, CountDownLatch ready, CountDownLatch start)

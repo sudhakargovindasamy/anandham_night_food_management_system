@@ -75,9 +75,15 @@ export function FoodPage() {
     return () => clearTimeout(timer)
   }, [feedback])
 
-  const canEditSelectedDate =
-    isAdmin ||
-    Boolean(user?.memberId && record?.assignedCooks?.some((cook) => cook.id === user.memberId))
+  const isAssignedCook = Boolean(
+    user?.memberId && record?.assignedCooks?.some((cook) => cook.id === user.memberId)
+  )
+  const canEditSelectedDate = isAdmin || isAssignedCook
+  const hasSavedFoodDetails = Boolean(
+    record?.mealInfo?.trim() &&
+      record?.items?.length > 0 &&
+      record.items.every((item) => item.itemName?.trim() && item.quantityOrPortion?.trim())
+  )
 
   const handleItemChange = (index, field, value) => {
     setItems((prev) =>
@@ -97,23 +103,43 @@ export function FoodPage() {
     event.preventDefault()
     setError('')
     setFeedback('')
-    const cleanedItems = items
-      .map((item) => ({
-        itemName: item.itemName.trim(),
-        quantityOrPortion: item.quantityOrPortion.trim() || null,
-        notes: item.notes.trim() || null,
-      }))
-      .filter((item) => item.itemName.length > 0)
 
-    if (cleanedItems.length === 0) {
-      setError('Add at least one food item with a name before saving.')
+    const trimmedMealInfo = mealInfo.trim()
+    if (!trimmedMealInfo) {
+      setError('Meal Summary is required before saving.')
       return
     }
+
+    const nonEmptyRows = items.filter(
+      (item) =>
+        item.itemName.trim().length > 0 ||
+        item.quantityOrPortion.trim().length > 0 ||
+        item.notes.trim().length > 0
+    )
+
+    if (nonEmptyRows.length === 0) {
+      setError('Add at least one food item with its name and quantity/portion before saving.')
+      return
+    }
+
+    const hasMissingRequiredField = nonEmptyRows.some(
+      (item) => !item.itemName.trim() || !item.quantityOrPortion.trim()
+    )
+    if (hasMissingRequiredField) {
+      setError('Item Name and Quantity / Portion are required for every food item.')
+      return
+    }
+
+    const cleanedItems = nonEmptyRows.map((item) => ({
+      itemName: item.itemName.trim(),
+      quantityOrPortion: item.quantityOrPortion.trim(),
+      notes: item.notes.trim() || null,
+    }))
 
     setSaving(true)
     try {
       await foodApi.upsert(selectedDate, {
-        mealInfo: mealInfo.trim() || null,
+        mealInfo: trimmedMealInfo,
         notes: notes.trim() || null,
         items: cleanedItems,
       })
@@ -191,22 +217,28 @@ export function FoodPage() {
             }
             actions={
               <Badge tone={canEditSelectedDate ? 'success' : 'neutral'}>
-                {canEditSelectedDate ? 'Editable' : 'Read Only'}
+                {canEditSelectedDate ? 'Editable' : 'View Only'}
               </Badge>
             }
           >
             {canEditSelectedDate ? (
               <form className="stack-md" onSubmit={handleSave}>
+                {isAssignedCook && !hasSavedFoodDetails && (
+                  <Alert tone="warning">
+                    Mandatory for your cooking duty: fill Meal Summary, Item Name, and Quantity / Portion and save before marking cooking completed.
+                  </Alert>
+                )}
                 <InputField
-                  label="Meal Summary"
+                  label="Meal Summary *"
                   name="mealInfo"
                   value={mealInfo}
                   onChange={(e) => setMealInfo(e.target.value)}
                   placeholder="e.g., Chapathi & Veg Kurma"
                   maxLength={255}
+                  required
                 />
                 <TextareaField
-                  label="Preparation Notes"
+                  label="Preparation Notes (Optional)"
                   name="notes"
                   value={notes}
                   onChange={(e) => setNotes(e.target.value)}
@@ -216,7 +248,7 @@ export function FoodPage() {
 
                 <div className="stack-sm">
                   <div className="row-wrap" style={{ justifyContent: 'space-between' }}>
-                    <span className="field-label">Food Items</span>
+                    <span className="field-label">Food Items *</span>
                     <Button variant="secondary" size="sm" onClick={addItemRow}>
                       + Add Item
                     </Button>
@@ -225,7 +257,7 @@ export function FoodPage() {
                   {items.map((item, idx) => (
                     <div key={idx} className="food-item-row">
                       <InputField
-                        label={idx === 0 ? 'Item Name' : undefined}
+                        label={idx === 0 ? 'Item Name *' : undefined}
                         aria-label={`Item ${idx + 1} name`}
                         name={`itemName-${idx}`}
                         placeholder="e.g., Chapathi"
@@ -235,13 +267,14 @@ export function FoodPage() {
                         required
                       />
                       <InputField
-                        label={idx === 0 ? 'Quantity / Portion' : undefined}
+                        label={idx === 0 ? 'Quantity / Portion *' : undefined}
                         aria-label={`Item ${idx + 1} quantity or portion`}
                         name={`quantity-${idx}`}
                         placeholder="e.g., 45 pcs"
                         value={item.quantityOrPortion}
                         onChange={(e) => handleItemChange(idx, 'quantityOrPortion', e.target.value)}
                         maxLength={80}
+                        required
                       />
                       <InputField
                         label={idx === 0 ? 'Item Notes' : undefined}
@@ -316,6 +349,12 @@ export function FoodPage() {
                         ]}
                       />
                     </div>
+                    {record?.updatedAt && (
+                      <span className="field-hint">
+                        Last updated {formatTimestamp(record.updatedAt)}
+                        {record.lastUpdatedBy ? ` by ${record.lastUpdatedBy.fullName}` : ''}
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <EmptyState

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Alert } from './Alert'
 import { Badge } from './Badge'
 import { Button } from './Button'
@@ -163,6 +164,13 @@ export function StatusUpdateModal({
     >
       <form id="status-update-form" className="stack-md" onSubmit={handleSubmit}>
         <Alert tone="error">{error}</Alert>
+        {error && error.includes('Daily Food') && assignment?.assignmentDate && (
+          <div>
+            <Link to={`/food?date=${assignment.assignmentDate}`} className="btn btn-secondary btn-sm" onClick={onClose}>
+              Go to Daily Food ({assignment.assignmentDate})
+            </Link>
+          </div>
+        )}
         {isAdmin ? (
           <SelectField
             label="Completion Status"

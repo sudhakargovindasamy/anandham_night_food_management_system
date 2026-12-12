@@ -12,6 +12,7 @@ import com.anandham.foodmonitor.entity.AssignmentType;
 import com.anandham.foodmonitor.entity.CleaningAssignment;
 import com.anandham.foodmonitor.entity.CookingAssignment;
 import com.anandham.foodmonitor.entity.CookingAssignmentMember;
+import com.anandham.foodmonitor.entity.FoodRecord;
 import com.anandham.foodmonitor.entity.Member;
 import com.anandham.foodmonitor.entity.MemberStatus;
 import com.anandham.foodmonitor.entity.User;
@@ -20,6 +21,7 @@ import com.anandham.foodmonitor.exception.BusinessConflictException;
 import com.anandham.foodmonitor.exception.ResourceNotFoundException;
 import com.anandham.foodmonitor.repository.CleaningAssignmentRepository;
 import com.anandham.foodmonitor.repository.CookingAssignmentRepository;
+import com.anandham.foodmonitor.repository.FoodRecordRepository;
 import com.anandham.foodmonitor.repository.MemberRepository;
 import com.anandham.foodmonitor.security.CurrentUserService;
 import java.time.Instant;
@@ -41,6 +43,7 @@ public class CookingRotationService {
 
     private final CookingAssignmentRepository cookingAssignmentRepository;
     private final CleaningAssignmentRepository cleaningAssignmentRepository;
+    private final FoodRecordRepository foodRecordRepository;
     private final MemberRepository memberRepository;
     private final AdvisoryLockService advisoryLockService;
     private final RotationCycleService rotationCycleService;
@@ -52,6 +55,7 @@ public class CookingRotationService {
     public CookingRotationService(
             CookingAssignmentRepository cookingAssignmentRepository,
             CleaningAssignmentRepository cleaningAssignmentRepository,
+            FoodRecordRepository foodRecordRepository,
             MemberRepository memberRepository,
             AdvisoryLockService advisoryLockService,
             RotationCycleService rotationCycleService,
@@ -61,6 +65,7 @@ public class CookingRotationService {
             DtoMapper dtoMapper) {
         this.cookingAssignmentRepository = cookingAssignmentRepository;
         this.cleaningAssignmentRepository = cleaningAssignmentRepository;
+        this.foodRecordRepository = foodRecordRepository;
         this.memberRepository = memberRepository;
         this.advisoryLockService = advisoryLockService;
         this.rotationCycleService = rotationCycleService;
@@ -465,6 +470,11 @@ public class CookingRotationService {
             if (previousStatus == AssignmentStatus.COMPLETED && requestedStatus == AssignmentStatus.COMPLETED) {
                 throw new BusinessConflictException("This cooking assignment is already marked completed");
             }
+            if (requestedStatus == AssignmentStatus.COMPLETED && !hasCompleteFoodDetails(assignment.getAssignmentDate())) {
+                throw new BusinessConflictException(
+                        "Please fill and save the Daily Food details (meal summary, item name, and quantity/portion) for "
+                                + assignment.getAssignmentDate() + " before marking cooking as completed.");
+            }
         }
 
         Instant actionTime = Instant.now();
@@ -521,6 +531,20 @@ public class CookingRotationService {
         }
 
         return dtoMapper.toCookingDto(saved);
+    }
+
+    private boolean hasCompleteFoodDetails(LocalDate date) {
+        FoodRecord foodRecord = foodRecordRepository.findByAssignmentDate(date).orElse(null);
+        if (foodRecord == null
+                || foodRecord.getMealInfo() == null
+                || foodRecord.getMealInfo().trim().isEmpty()
+                || foodRecord.getItems() == null
+                || foodRecord.getItems().isEmpty()) {
+            return false;
+        }
+        return foodRecord.getItems().stream().allMatch(item ->
+                item.getItemName() != null && !item.getItemName().trim().isEmpty()
+                        && item.getQuantityOrPortion() != null && !item.getQuantityOrPortion().trim().isEmpty());
     }
 
     private void autoContinueNextCycleIfAllCompleted(CookingAssignment completedAssignment, User triggeringUser) {

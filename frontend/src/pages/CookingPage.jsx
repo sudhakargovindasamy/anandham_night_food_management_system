@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Link } from 'react-router-dom'
 import { Alert } from '../components/Alert'
 import { MemberAvatar } from '../components/Avatar'
 import { Badge } from '../components/Badge'
@@ -15,7 +16,7 @@ import {
 } from '../components/ScheduleActionModals'
 import { DataTable } from '../components/Table'
 import { useAuth } from '../hooks/useAuth'
-import { cookingApi, membersApi } from '../services/api'
+import { cookingApi, foodApi, membersApi } from '../services/api'
 import { formatApiError } from '../services/apiClient'
 import { addDaysIso, formatDisplayDate, formatTimestamp, todayIsoDate } from '../utils/date'
 
@@ -23,6 +24,7 @@ export function CookingPage() {
   const { user, isAdmin, isMember } = useAuth()
   const [myOnly, setMyOnly] = useState(false)
   const [assignments, setAssignments] = useState([])
+  const [completeFoodDates, setCompleteFoodDates] = useState(() => new Set())
   const [activeMembers, setActiveMembers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -41,14 +43,27 @@ export function CookingPage() {
   const loadData = useCallback(async () => {
     setError('')
     setLoading(true)
+    const from = addDaysIso(todayIsoDate(), -7)
+    const to = addDaysIso(todayIsoDate(), 60)
     try {
-      const data = myOnly && isMember
-        ? await cookingApi.my()
-        : await cookingApi.list({
-            from: addDaysIso(todayIsoDate(), -7),
-            to: addDaysIso(todayIsoDate(), 60),
-          })
+      const [data, foodList] = await Promise.all([
+        myOnly && isMember
+          ? cookingApi.my()
+          : cookingApi.list({ from, to }),
+        foodApi.list({ from, to }).catch(() => []),
+      ])
       setAssignments(data || [])
+      const readyDates = new Set(
+        (foodList || [])
+          .filter(
+            (r) =>
+              r?.mealInfo?.trim() &&
+              r?.items?.length > 0 &&
+              r.items.every((item) => item.itemName?.trim() && item.quantityOrPortion?.trim())
+          )
+          .map((r) => r.assignmentDate)
+      )
+      setCompleteFoodDates(readyDates)
     } catch (err) {
       setError(formatApiError(err, 'Failed to load cooking assignments'))
     } finally {
@@ -244,15 +259,20 @@ export function CookingPage() {
 
                   {(canUpdateAssignment(r) || isAdmin) && (
                     <div className="mobile-feed-actions">
-                      {canUpdateAssignment(r) && (
-                        <Button
-                          variant={isAdmin ? 'secondary' : 'primary'}
-                          size="sm"
-                          onClick={() => setStatusTarget(r)}
-                        >
-                          {isAdmin ? 'Update Status' : 'Mark Completed'}
-                        </Button>
-                      )}
+                      {canUpdateAssignment(r) &&
+                        (isAdmin || completeFoodDates.has(r.assignmentDate) ? (
+                          <Button
+                            variant={isAdmin ? 'secondary' : 'primary'}
+                            size="sm"
+                            onClick={() => setStatusTarget(r)}
+                          >
+                            {isAdmin ? 'Update Status' : 'Mark Completed'}
+                          </Button>
+                        ) : (
+                          <Link to={`/food?date=${r.assignmentDate}`} className="btn btn-primary btn-sm">
+                            Fill Daily Food First
+                          </Link>
+                        ))}
                       {isAdmin && r.status === 'PENDING' && (
                         <Button variant="ghost" size="sm" onClick={() => openManualModal(r.assignmentDate)}>
                           Edit Cooks
@@ -363,15 +383,20 @@ export function CookingPage() {
                 header: 'Actions',
                 render: (r) => (
                   <div className="row-wrap">
-                    {canUpdateAssignment(r) && (
-                      <Button
-                        variant={isAdmin ? 'secondary' : 'primary'}
-                        size="sm"
-                        onClick={() => setStatusTarget(r)}
-                      >
-                        {isAdmin ? 'Update Status' : 'Mark Completed'}
-                      </Button>
-                    )}
+                    {canUpdateAssignment(r) &&
+                      (isAdmin || completeFoodDates.has(r.assignmentDate) ? (
+                        <Button
+                          variant={isAdmin ? 'secondary' : 'primary'}
+                          size="sm"
+                          onClick={() => setStatusTarget(r)}
+                        >
+                          {isAdmin ? 'Update Status' : 'Mark Completed'}
+                        </Button>
+                      ) : (
+                        <Link to={`/food?date=${r.assignmentDate}`} className="btn btn-primary btn-sm">
+                          Fill Daily Food First
+                        </Link>
+                      ))}
                     {isAdmin && r.status === 'PENDING' && (
                       <Button variant="ghost" size="sm" onClick={() => openManualModal(r.assignmentDate)}>
                         Edit Cooks
